@@ -88,6 +88,11 @@ export const payerChip: React.CSSProperties = { fontSize:11, background:'transpa
 export const currencyChip: React.CSSProperties = { fontSize:12, background:'var(--tint-bg)', padding:'3px 10px', borderRadius:'var(--radius-pill)', color:'var(--tint-text)', fontWeight:600, whiteSpace:'nowrap' };
 export const btn: React.CSSProperties = { minHeight:44, boxSizing:'border-box', padding:'0 18px', display:'inline-flex', alignItems:'center', justifyContent:'center', gap:8, borderRadius:'var(--radius-pill)', border:'var(--border-w) solid var(--muted)', background:'var(--card)', color:'var(--text)', fontFamily:'inherit', fontSize:15, fontWeight:600, boxShadow:'var(--shadow)', cursor:'pointer', textDecoration:'none' };
 export const primary: React.CSSProperties = { ...btn, background:'var(--accent)', color:'var(--accent-text)', borderColor:'var(--accent)' };
+// Expense filter button (Category / Paid by / Day): tinted while active.
+// Always sets borderColor AND color: btn uses the `border` shorthand, and
+// toggling only a borderColor override off made React clear border-color,
+// which fell back to currentColor (a white border after Clear filters).
+export const filterBtn = (active: boolean): React.CSSProperties => ({ ...btn, borderColor: active ? 'var(--tint-text)' : 'var(--muted)', color: active ? 'var(--tint-text)' : 'var(--text)' });
 // Full-width action button size (sheet footers, settings actions):
 // spread after the colour style, e.g. {...primary, ...wide}.
 export const wide: React.CSSProperties = { width:'100%', padding:'14px', fontSize:16 };

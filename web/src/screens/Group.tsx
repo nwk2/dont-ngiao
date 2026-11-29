@@ -6,7 +6,7 @@ import { DateField, fmtDate, fmtDateShort, fmtDay, todayIso } from '../calendar'
 import { ExpenseModal } from '../components/ExpenseSheet';
 import { OnboardingPrompts } from '../components/Onboarding';
 import { DailyBar, Pie } from '../pie';
-import { AsyncButton, useAction, CURRENCY_INFO, CurrencyPickerSheet, DayPickerSheet, CAT_GLYPH_VARS, CategoryPickerSheet, Chev, CloseButton, ConfirmSheet, EXP_CAT_COLORS, PayerPickerSheet, PickerSheet, S, Sheet, Sk, avatar, balCard, balHairline, balRow, btn, card, catIcon, currencyChip, emptyBox, homeCard, iconBtn, initials, input, logIcon, memberDotColor, noAccountChip, payerChip, personDisplay, pressable, primary, rowCard, tabPill, tabPillActive, tabTrack, dangerBtn, FieldError, wide } from '../ui';
+import { AsyncButton, useAction, CURRENCY_INFO, CurrencyPickerSheet, DayPickerSheet, filterBtn, CAT_GLYPH_VARS, CategoryPickerSheet, Chev, CloseButton, ConfirmSheet, EXP_CAT_COLORS, PayerPickerSheet, PickerSheet, S, Sheet, Sk, avatar, balCard, balHairline, balRow, btn, card, catIcon, currencyChip, emptyBox, homeCard, iconBtn, initials, input, logIcon, memberDotColor, noAccountChip, payerChip, personDisplay, pressable, primary, rowCard, tabPill, tabPillActive, tabTrack, dangerBtn, FieldError, wide } from '../ui';
 
 // GroupSkeleton is ALL skeleton, no real buttons: the ← Groups button
 // used to be a real, tappable button (so a user could cancel a pending
@@ -371,9 +371,9 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
           {expSearch && <button type="button" aria-label="Clear search" onClick={()=>setExpSearch('')} style={{background:'transparent',border:'none',color:'var(--muted)',cursor:'pointer',fontSize:18,lineHeight:1,padding:0}}>×</button>}
         </div>
         <div style={{display:'flex',gap:8,marginTop:8,flexWrap:'wrap'}}>
-          <button style={btn} onClick={()=>setShowExpCat(true)}>Category: {expCat || 'All'} ▾</button>
-          <button style={btn} onClick={()=>setShowExpPayer(true)}>Paid by: {expPayer ? personDisplay(group, expPayer, null).label : 'All'} ▾</button>
-          <button style={expDays.length ? {...btn,borderColor:'var(--tint-text)',color:'var(--tint-text)'} : btn} onClick={()=>setShowExpDay(true)}>Day: {dayLabel} ▾</button>
+          <button style={filterBtn(expCat!==null)} onClick={()=>setShowExpCat(true)}>Category: {expCat || 'All'} ▾</button>
+          <button style={filterBtn(expPayer!==null)} onClick={()=>setShowExpPayer(true)}>Paid by: {expPayer ? personDisplay(group, expPayer, null).label : 'All'} ▾</button>
+          <button style={filterBtn(expDays.length>0)} onClick={()=>setShowExpDay(true)}>Day: {dayLabel} ▾</button>
           {expFiltersActive && <button style={btn} onClick={clearExpFilters}>Clear filters</button>}
         </div>
         {expFiltersActive && <p style={{fontSize:13,color:'var(--muted)',marginTop:8,marginBottom:0}}>{filteredExpenses.length} of {group.expenses.length} expenses{expDays.length>1 && expDays.length<=3 ? ' · ' + [...expDays].sort().reverse().map(fmtDay).join(', ') : ''}</p>}
