@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceOf, equalSplit, formatAmount, isZeroDecimal, parseAmountToMinor, percentSplit, simplify } from './logic';
+import { balanceOf, equalSplit, evaluateAmount, formatAmount, isAmountExpression, isZeroDecimal, parseAmountToMinor, percentSplit, simplify } from './logic';
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
@@ -104,5 +104,31 @@ describe('amounts', () => {
     expect(formatAmount(12345600, 'INR', 'en-IN')).toBe('₹1,23,456.00');
     expect(formatAmount(6100, 'JPY', 'de-DE')).toBe('¥6.100');
     expect(formatAmount(123456, 'SGD', 'en-SG')).toBe('S$1,234.56');
+  });
+});
+
+describe('evaluateAmount', () => {
+  it('adds and subtracts', () => {
+    expect(evaluateAmount('12.50+8+3.20')).toBeCloseTo(23.7);
+    expect(evaluateAmount('100-12.5')).toBe(87.5);
+  });
+  it('multiplies and divides before adding', () => {
+    expect(evaluateAmount('3x12+4')).toBe(40);
+    expect(evaluateAmount('4+3×12')).toBe(40);
+    expect(evaluateAmount('96.4÷4')).toBe(24.1);
+    expect(evaluateAmount('10/4*2')).toBe(5);
+  });
+  it('ignores spaces and commas, accepts plain numbers', () => {
+    expect(evaluateAmount(' 1,200 + 300 ')).toBe(1500);
+    expect(evaluateAmount('42')).toBe(42);
+  });
+  it('returns null while incomplete or invalid', () => {
+    for (const bad of ['', '12+', '+3', '1++2', '5/0', 'abc', '1.2.3', '(1+2)']) expect(evaluateAmount(bad)).toBeNull();
+  });
+  it('tells sums from plain numbers', () => {
+    expect(isAmountExpression('12+8')).toBe(true);
+    expect(isAmountExpression('12×')).toBe(true);
+    expect(isAmountExpression('12.50')).toBe(false);
+    expect(isAmountExpression('-5')).toBe(false);
   });
 });

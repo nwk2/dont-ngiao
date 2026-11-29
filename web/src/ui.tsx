@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CATEGORIES, CURRENCIES, CURRENCY_INFO } from './api';
+import { fmtDay, fmtMonth } from './calendar';
 
 export const S = { maxWidth: 640, margin: '0 auto', padding: '16px', paddingTop: 24, paddingBottom: 90 } as const; // DESKTOP CAP, Nov 2026: maxW was a typo (not a real CSS property), so the 640px cap never applied and the main content stretched full-width on desktop. maxWidth makes every view using S a centred 640px column on wide screens, matching the sheets (which already cap at 640) — on a phone (<640px) it is full-width as before.
  // TOP BLUR, 22 Nov 2026: the topmost element on a screen renders soft — measured on Wai's Home screenshot, the avatar's top edge and "Wk" are fuzzy while "Mai ngiao, mai drama." below is sharp. No blur/mask/gradient exists anywhere in the code; body already adds env(safe-area-inset-top) and S adds 16px, so the header sits ~16px below the safe-area edge — and the translucent status bar's blur feather reaches a few px past that edge. Same phenomenon as Haven the same evening, fixed there with +8px. 16px -> 24px top padding moves every S screen's topmost element clear of the feather. Group Settings already adds the safe area again on top of body's, so it is unaffected by this change.
@@ -414,6 +415,40 @@ export function CategoryPickerSheet({ current, onPick, onClose, allowAll, counts
       {c ? (<><span style={{width:36,height:36,borderRadius:'var(--radius-control)',background:EXP_CAT_COLORS[c] || 'var(--muted)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>{catIcon(c)}</span><span style={{flex:1,minWidth:0,fontWeight:600}}>{c}</span>{counts && <span style={pickCount}>{counts[c] || 0}</span>}</>) : (<><span style={{width:36,height:36,borderRadius:'var(--radius-control)',background:'var(--field)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="var(--muted)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg></span><span style={{flex:1,minWidth:0,fontWeight:600}}>All categories</span>{counts && <span style={pickCount}>{allCount ?? 0}</span>}</>)}
       {c===current && pickCheck}
     </button>))}</div>
+  </PickerSheet>);
+}
+// DAY FILTER, Nov 2026: multi-select, unlike Category / Paid by (which
+// pick and close), because "these two or three days" is the real
+// question on a trip. Lists only days that have expenses (faceted counts
+// from GroupView, respecting search + the other filters), newest first,
+// in month sections with Select all / Clear per month. Selections are
+// local until "Show N expenses" applies them; a selected day whose count
+// dropped to 0 still shows so it can be unticked.
+export function DayPickerSheet({ current, counts, onApply, onClose }: { current: string[]; counts: Record<string, number>; onApply: (days: string[]) => void; onClose: () => void }) {
+  const [sel, setSel] = useState<string[]>(current);
+  const days = Array.from(new Set([...Object.keys(counts).filter(d => counts[d] > 0), ...sel])).sort().reverse();
+  const months: { key: string; days: string[] }[] = [];
+  for (const d of days) { const k = d.slice(0, 7); const last = months[months.length - 1]; if (last && last.key === k) last.days.push(d); else months.push({ key: k, days: [d] }); }
+  const toggle = (d: string) => setSel(prev => prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d]);
+  const total = sel.length ? sel.reduce((a, d) => a + (counts[d] || 0), 0) : days.reduce((a, d) => a + (counts[d] || 0), 0);
+  const box = (on: boolean) => on
+    ? <span style={{width:22,height:22,borderRadius:6,background:'var(--accent)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent-text)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12" /></svg></span>
+    : <span style={{width:22,height:22,borderRadius:6,border:'2px solid var(--muted)',boxSizing:'border-box',flexShrink:0}} />;
+  return (<PickerSheet title="Day" onClose={onClose}>
+    <div style={{fontSize:13,color:'var(--muted)',marginTop:2}}>Pick one or more days</div>
+    {months.map(mo => { const all = mo.days.every(d => sel.includes(d)); return (<div key={mo.key}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',margin:'14px 2px 6px'}}>
+        <span style={{fontSize:13,fontWeight:700,color:'var(--muted)'}}>{fmtMonth(mo.days[0])}</span>
+        <button type="button" onClick={()=>setSel(prev => all ? prev.filter(d => !mo.days.includes(d)) : Array.from(new Set([...prev, ...mo.days])))} style={{background:'transparent',border:'none',color:'var(--tint-text)',fontWeight:700,fontSize:14,cursor:'pointer',minHeight:36,padding:'0 4px'}}>{all ? 'Clear' : 'Select all'}</button>
+      </div>
+      <div style={balCard}>{mo.days.map((d, i) => { const on = sel.includes(d); return (<button key={d} type="button" role="checkbox" aria-checked={on} onClick={()=>toggle(d)} style={{display:'flex',alignItems:'center',gap:12,width:'100%',minHeight:52,padding:'0 14px',background:'transparent',border:'none',borderTop:i===0?'none':balHairline,color:'var(--text)',cursor:'pointer',textAlign:'left',fontSize:15}}>
+        {box(on)}<span style={{flex:1,fontWeight:on?700:400}}>{fmtDay(d)}</span><span style={{color:'var(--muted)',fontVariantNumeric:'tabular-nums'}}>{counts[d] || 0}</span>
+      </button>); })}</div>
+    </div>); })}
+    <div style={{position:'sticky',bottom:0,background:'var(--bg)',display:'flex',gap:8,paddingTop:12,marginTop:4}}>
+      <button type="button" style={{...btn,padding:'14px 20px',fontSize:16}} onClick={()=>setSel([])}>Clear</button>
+      <button type="button" style={{...primary,flex:1,padding:'14px',fontSize:16}} onClick={()=>onApply(sel)}>{sel.length ? `Show ${total} ${total===1?'expense':'expenses'}` : `Show all ${total}`}</button>
+    </div>
   </PickerSheet>);
 }
 export function PayerPickerSheet({ group, current, onPick, onClose, allowAll, counts, allCount }: any) {

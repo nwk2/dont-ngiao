@@ -22,6 +22,17 @@ export function fmtDateShort(iso: string) {
   const full = fmtDate(iso);
   return iso.slice(0, 4) === String(new Date().getFullYear()) ? full.replace(/ \d{4}$/, '') : full;
 }
+// Day label for filters: "Sat 8 Nov", plus the year when it isn't this year.
+export function fmtDay(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const s = new Date(y, m-1, d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  return y === new Date().getFullYear() ? s : `${s} ${y}`;
+}
+// "November 2026" for a YYYY-MM-DD (month section headers).
+export function fmtMonth(iso: string) {
+  const [y, m] = iso.split('-').map(Number);
+  return new Date(y, m-1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+}
 export function todayIso() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 export function DateField({ value, onChange, id, autoOpen }: { value: string; onChange: (v: string)=>void; id: string; autoOpen?: boolean }) {
   // autoOpen: when the field is revealed by expanding a row (Add expense

@@ -26,7 +26,7 @@ export async function api(path: string, method = 'GET', body?: any) {
   return data;
 }
 import { CATEGORIES as SHARED_CATEGORIES, CURRENCIES as SHARED_CURRENCIES, formatAmount, minorToInput, parseAmountToMinor } from '../../shared/money';
-export { CURRENCY_INFO, isZeroDecimal } from '../../shared/money';
+export { CURRENCY_INFO, isZeroDecimal, evaluateAmount, isAmountExpression } from '../../shared/money';
 // Widened to string[] for the UI, which mixes these with API strings.
 export const CURRENCIES: string[] = [...SHARED_CURRENCIES];
 export const CATEGORIES: string[] = [...SHARED_CATEGORIES];

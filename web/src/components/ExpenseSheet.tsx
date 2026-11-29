@@ -1,6 +1,6 @@
 import { Estimate } from './Fx';
 import React, { useState } from 'react';
-import { api, fmt, fromMinor, toMinor } from '../api';
+import { api, evaluateAmount, fmt, fromMinor, isAmountExpression, toMinor } from '../api';
 import { DateField, fmtDate, todayIso } from '../calendar';
 import { AsyncButton, CURRENCY_INFO, CategoryPickerSheet, Chev, CurrencyPickerSheet, EXP_CAT_COLORS, PayerPickerSheet, Sheet, avatar, balCard, balHairline, catIcon, initials, input, memberDotColor, personDisplay, primary, tabPill, tabPillActive, tabTrack, wide, FieldError } from '../ui';
 
@@ -37,13 +37,22 @@ export function ExpenseModal({ group, expense, onClose, reload }: any) {
   const [percents, setPercents] = useState<Record<string,string>>({}); const [exact, setExact] = useState<Record<string,string>>(expense ? Object.fromEntries(expense.splits.map((s:any)=>[s.member_id, fromMinor(s.amount_minor, expense.currency)])) : {});
   const [showCurrencyPicker, setShowCurrencyPicker] = useState(false); const [showCategoryPicker, setShowCategoryPicker] = useState(false); const [showPayerPicker, setShowPayerPicker] = useState(false); const [showSplit, setShowSplit] = useState(false); const [showDate, setShowDate] = useState(false);
   const toggle = (id:string)=> setSelected(s=> s.includes(id) ? s.filter(x=>x!==id) : [...s, id]);
+  // AMOUNT MATHS, Nov 2026: the field accepts sums ("12.50+8+3.20").
+  // effAmount is what everything else reads: the result while the sum is
+  // valid, '' while it's incomplete, or the plain number as typed. On blur
+  // a valid sum is replaced by its result.
+  const effOf = (v: string) => { if (!isAmountExpression(v)) return v; const r = evaluateAmount(v); return r !== null && r > 0 ? String(r) : ''; };
+  const effAmount = effOf(amount);
+  const amountIsSum = isAmountExpression(amount);
+  const [amountFocus, setAmountFocus] = useState(false);
+  const addOp = (op: string) => setAmount(prev => { const t = prev.trim(); if (!t) return prev; return (/[+\-×÷*/xX−]$/.test(t) ? t.slice(0, -1) : t) + op; });
   const splitLabel = splitType==='equal' ? 'Equally' : splitType==='exact' ? 'Exact amounts' : 'Percentages';
   // LIVE SPLIT TOTAL, Nov 2026 polish: Exact and Percent show a running
   // total under the rows, and Save stays disabled (with the reason on the
   // button) until the split balances. Mirrors the worker's checks, which
   // stay as the backstop: participants >= 1, exact sums to the total,
   // percentages sum to 100 (+-0.001).
-  const totalMinor = toMinor(amount, currency);
+  const totalMinor = toMinor(effAmount, currency);
   const exactMinors = selected.map(id => toMinor(exact[id] || '', currency));
   const exactAllValid = exactMinors.every(v => v !== null);
   const exactSum = exactMinors.reduce((a: number, v) => a + (v || 0), 0);
@@ -76,7 +85,7 @@ export function ExpenseModal({ group, expense, onClose, reload }: any) {
   // a new expense has nothing to compare against.)
   const dirty = expense ? (
     description !== expense.description
-    || toMinor(amount, currency) !== expense.amount_minor
+    || toMinor(effAmount, currency) !== expense.amount_minor
     || currency !== expense.currency || date !== expense.date
     || payer !== expense.paid_by_member_id || category !== expense.category
     || splitType !== 'exact'
@@ -124,8 +133,12 @@ export function ExpenseModal({ group, expense, onClose, reload }: any) {
   const rowBtn: React.CSSProperties = {display:'flex',alignItems:'center',gap:12,width:'100%',background:'transparent',border:'none',borderTop:balHairline,padding:'13px 14px',color:'var(--text)',cursor:'pointer',textAlign:'left'};
   return (<>
     <Sheet title={expense ? 'Edit expense' : 'Add expense'} onClose={onClose} maxHeight="88vh">
-        <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:6,padding:'12px 0 4px'}}><span style={{fontSize:36,fontWeight:700,lineHeight:1}}>{sym(currency)}</span><input style={{width:`${Math.max((amount || '0.00').length, 1)}ch`,background:'transparent',border:'none',color:'var(--text)',fontSize:36,fontWeight:700,lineHeight:1,padding:0,textAlign:'center',outline:'none'}} inputMode="decimal" placeholder="0.00" value={amount} onChange={e=>{ setAmount(e.target.value); rescaleExact(e.target.value); }} onFocus={e=>e.target.select()} aria-label="Amount" /></div>
-        {(() => { const m = toMinor(amount, currency); return m ? <div style={{display:'flex',justifyContent:'center',marginBottom:4}}><Estimate minor={m} cur={currency} suffix="at today’s rate" style={{fontSize:14}} /></div> : null; })()}
+        <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:6,padding:'12px 0 4px'}}><span style={{fontSize:36,fontWeight:700,lineHeight:1}}>{sym(currency)}</span><input style={{width:`${Math.max((amount || '0.00').length, 1)}ch`,maxWidth:'80%',background:'transparent',border:'none',color:'var(--text)',fontSize:amount.length>9?28:36,fontWeight:700,lineHeight:1,padding:0,textAlign:'center',outline:'none'}} inputMode="decimal" placeholder="0.00" value={amount} onChange={e=>{ setAmount(e.target.value); rescaleExact(effOf(e.target.value)); }} onFocus={e=>{ e.target.select(); setAmountFocus(true); }} onBlur={()=>{ setAmountFocus(false); if (amountIsSum) { const m = toMinor(effAmount, currency); if (m !== null) setAmount(fromMinor(m, currency)); } }} aria-label="Amount" /></div>
+        {amountIsSum && <div aria-live="polite" style={{textAlign:'center',fontSize:15,fontWeight:600,color:effAmount ? 'var(--tint-text)' : 'var(--muted)',marginBottom:4,fontVariantNumeric:'tabular-nums'}}>{effAmount ? `= ${fmt(toMinor(effAmount, currency) || 0, currency)}` : '= …'}</div>}
+        {amountFocus && <div style={{display:'flex',justifyContent:'center',gap:8,margin:'4px 0 8px'}}>
+          {([['+','Plus'],['−','Minus'],['×','Times'],['÷','Divided by']] as const).map(([op,label])=>(<button key={op} type="button" aria-label={label} onPointerDown={e=>e.preventDefault()} onMouseDown={e=>e.preventDefault()} onClick={()=>addOp(op)} style={{width:52,height:40,borderRadius:'var(--radius-pill)',border:'var(--border-w) solid var(--border)',background:'var(--field)',color:'var(--text)',fontSize:20,fontWeight:600,cursor:'pointer'}}>{op}</button>))}
+        </div>}
+        {(() => { const m = toMinor(effAmount, currency); return m ? <div style={{display:'flex',justifyContent:'center',marginBottom:4}}><Estimate minor={m} cur={currency} suffix="at today’s rate" style={{fontSize:14}} /></div> : null; })()}
         <div style={{...balCard,marginBottom:12}}>
           <label style={{display:'block',padding:'10px 14px 12px'}}><span style={{display:'block',fontSize:13,color:'var(--muted)',marginBottom:6}}>Description</span><input style={{...input,margin:0}} placeholder="What was it for?" value={description} onChange={e=>setDescription(e.target.value)} aria-label="Description" /></label>
           <button type="button" onClick={()=>setShowCategoryPicker(true)} style={rowBtn}><span style={{fontSize:15,color:'var(--muted)',flexShrink:0}}>Category</span><span style={{flex:1}} /><span style={{display:'flex',alignItems:'center',gap:8}}><span style={{width:28,height:28,borderRadius:8,background:EXP_CAT_COLORS[category] || 'var(--muted)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>{catIcon(category)}</span><span style={{fontSize:15}}>{category}</span></span><Chev /></button>
@@ -155,7 +168,7 @@ export function ExpenseModal({ group, expense, onClose, reload }: any) {
         <FieldError msg={modalError} top={12} />
         <AsyncButton disabled={(!!expense && !dirty) || !split.ok} style={{...primary,...wide, marginTop:8, ...((expense && !dirty) || !split.ok ? {background:'var(--accent-disabled)', borderColor:'var(--accent-disabled)', color:'var(--accent-text-disabled)', cursor:'not-allowed'} : {})}} onClick={async()=>{
           setModalError('');
-          const amountMinor = toMinor(amount, currency); if (amountMinor===null) { setModalError('Enter a valid positive amount'); return; }
+          const amountMinor = toMinor(effAmount, currency); if (amountMinor===null) { setModalError('Enter a valid positive amount'); return; }
           const body: any = { description, amountMinor, currency, date, paidByMemberId: payer, category, splitType, participants: selected };
           if (splitType==='percent') body.percents = selected.map(id=>Number(percents[id]||0));
           if (splitType==='exact') { const arr = selected.map(id=>toMinor(exact[id]||'', currency)); if (arr.some(v=>v===null)) { setModalError('Enter valid exact amounts'); return; } body.exactAmounts = arr; }

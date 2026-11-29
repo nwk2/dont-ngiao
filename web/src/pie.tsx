@@ -66,7 +66,7 @@ export function Pie({ data, currency }: { data: Record<string, number>; currency
     <Legend entries={entries} total={total} currency={currency} />
   </div>);
 }
-export function DailyBar({ expenses, myMemberId, view, currency }: { expenses: any[]; myMemberId: string | null; view: 'group' | 'mine'; currency: string }) {
+export function DailyBar({ expenses, myMemberId, view, currency, onShowDay }: { expenses: any[]; myMemberId: string | null; view: 'group' | 'mine'; currency: string; onShowDay?: (day: string) => void }) {
   // Fit-to-width: measure the actual container width (ResizeObserver, so
   // it follows phone rotation / window resize), then scale the x-axis to
   // fit it — no horizontal scrolling inside the bar chart. The chart's
@@ -218,6 +218,8 @@ export function DailyBar({ expenses, myMemberId, view, currency }: { expenses: a
           <strong style={{fontSize:15,fontVariantNumeric:'tabular-nums'}}>{fmt(dayTotals[selIdx], currency)}</strong>
           <Estimate minor={dayTotals[selIdx]} cur={currency} />
         </div>
+        {/* DAY FILTER, Nov 2026: jump to that day's expenses. */}
+        {onShowDay && <button type="button" onClick={()=>{ const d = days[selIdx]; setSel(null); onShowDay(d); }} style={{marginTop:8,width:'100%',minHeight:36,borderRadius:'var(--radius-pill)',border:'none',background:'var(--text)',color:'var(--bg)',fontWeight:700,fontSize:13,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:4,whiteSpace:'nowrap',padding:'0 12px'}}>Show expenses <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg></button>}
       </div>)}
     </div>
     <Legend entries={legendEntries} total={grandTotal} currency={currency} />

@@ -70,6 +70,41 @@ export function parseAmountToMinor(input: string, currency: string): number | nu
   return isZeroDecimal(currency) ? Math.round(n) : Math.round(n*100);
 }
 
+// AMOUNT MATHS: the amount field accepts simple sums like "12.50+8+3.20"
+// or "96.4/3". + - × ÷ (also * / x), usual precedence, no brackets.
+// Commas are ignored. Returns the result in major units, or null while
+// the expression is incomplete ("12+") or invalid (division by zero).
+const OP = /[+\-*/]/;
+export function evaluateAmount(input: string): number | null {
+  const s = String(input).replace(/,/g, '').replace(/\s+/g, '')
+    .replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-');
+  if (!s || !/^[0-9.+\-*/]+$/.test(s)) return null;
+  const tokens = s.match(/\d+\.?\d*|\.\d+|[+\-*/]/g);
+  if (!tokens || tokens.join('') !== s) return null;
+  const nums: number[] = []; const ops: string[] = [];
+  let wantNum = true;
+  for (const t of tokens) {
+    if (wantNum) { if (OP.test(t)) return null; nums.push(Number(t)); }
+    else { if (!OP.test(t)) return null; ops.push(t); }
+    wantNum = !wantNum;
+  }
+  if (wantNum) return null;
+  const terms = [nums[0]]; const addOps: string[] = [];
+  for (let i = 0; i < ops.length; i++) {
+    const b = nums[i + 1];
+    if (ops[i] === '*') terms[terms.length - 1] *= b;
+    else if (ops[i] === '/') { if (b === 0) return null; terms[terms.length - 1] /= b; }
+    else { addOps.push(ops[i]); terms.push(b); }
+  }
+  let r = terms[0];
+  addOps.forEach((op, i) => { r = op === '+' ? r + terms[i + 1] : r - terms[i + 1]; });
+  return Number.isFinite(r) ? r : null;
+}
+/** True when the input is a sum rather than a plain number ("12+8", not "12" or "-5"). */
+export function isAmountExpression(input: string): boolean {
+  return /\d\s*[+\-*/×÷xX−]/.test(String(input));
+}
+
 /** Minor units -> the plain number a user would type ("12.50", "6100"). */
 export function minorToInput(minor: number, currency: string): string {
   return isZeroDecimal(currency) ? String(minor) : (minor/100).toFixed(2);

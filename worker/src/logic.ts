@@ -3,7 +3,7 @@
 // debt simplification are server-only and stay here.
 export {
   CURRENCIES, CATEGORIES, CURRENCY_INFO, isZeroDecimal, currencySymbol, formatAmount,
-  parseAmountToMinor, minorToMajor, equalSplit, percentSplit,
+  parseAmountToMinor, minorToMajor, equalSplit, percentSplit, evaluateAmount, isAmountExpression,
 } from '../../shared/money';
 export type { Currency } from '../../shared/money';
 

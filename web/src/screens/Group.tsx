@@ -2,11 +2,11 @@ import { Estimate, RateLine } from '../components/Fx';
 import { fmtEstimate, totalInHome, useFx } from '../fx';
 import React, { useEffect, useRef, useState } from 'react';
 import { api, fmt, fromMinor, toMinor } from '../api';
-import { DateField, fmtDate, fmtDateShort, todayIso } from '../calendar';
+import { DateField, fmtDate, fmtDateShort, fmtDay, todayIso } from '../calendar';
 import { ExpenseModal } from '../components/ExpenseSheet';
 import { OnboardingPrompts } from '../components/Onboarding';
 import { DailyBar, Pie } from '../pie';
-import { AsyncButton, useAction, CURRENCY_INFO, CurrencyPickerSheet, CAT_GLYPH_VARS, CategoryPickerSheet, Chev, CloseButton, ConfirmSheet, EXP_CAT_COLORS, PayerPickerSheet, PickerSheet, S, Sheet, Sk, avatar, balCard, balHairline, balRow, btn, card, catIcon, currencyChip, emptyBox, homeCard, iconBtn, initials, input, logIcon, memberDotColor, noAccountChip, payerChip, personDisplay, pressable, primary, rowCard, tabPill, tabPillActive, tabTrack, dangerBtn, FieldError, wide } from '../ui';
+import { AsyncButton, useAction, CURRENCY_INFO, CurrencyPickerSheet, DayPickerSheet, CAT_GLYPH_VARS, CategoryPickerSheet, Chev, CloseButton, ConfirmSheet, EXP_CAT_COLORS, PayerPickerSheet, PickerSheet, S, Sheet, Sk, avatar, balCard, balHairline, balRow, btn, card, catIcon, currencyChip, emptyBox, homeCard, iconBtn, initials, input, logIcon, memberDotColor, noAccountChip, payerChip, personDisplay, pressable, primary, rowCard, tabPill, tabPillActive, tabTrack, dangerBtn, FieldError, wide } from '../ui';
 
 // GroupSkeleton is ALL skeleton, no real buttons: the ← Groups button
 // used to be a real, tappable button (so a user could cancel a pending
@@ -82,6 +82,9 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
   const [expSearch, setExpSearch] = useState('');
   const [expCat, setExpCat] = useState<string | null>(null);
   const [expPayer, setExpPayer] = useState<string | null>(null);
+  const [expDays, setExpDays] = useState<string[]>([]);
+  const [showExpDay, setShowExpDay] = useState(false);
+  const expListRef = useRef<HTMLDivElement | null>(null);
   const [showExpCat, setShowExpCat] = useState(false);
   const [showExpPayer, setShowExpPayer] = useState(false);
   const [catChart, setCatChart] = useState<'pie'|'bar'>('pie');
@@ -195,11 +198,12 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
     return rows.filter(r => r.total > 0);
   })();
   const memberGrandTotal = memberTotals.reduce((a, r) => a + r.total, 0);
-  const expFiltersActive = expSearch.trim() !== '' || expCat !== null || expPayer !== null;
+  const expFiltersActive = expSearch.trim() !== '' || expCat !== null || expPayer !== null || expDays.length > 0;
   const filteredExpenses = (group.expenses || []).filter((e: any) => {
     if (expSearch.trim() && !String(e.description || '').toLowerCase().includes(expSearch.trim().toLowerCase())) return false;
     if (expCat && e.category !== expCat) return false;
     if (expPayer && e.paid_by_member_id !== expPayer) return false;
+    if (expDays.length && !expDays.includes(e.date)) return false;
     return true;
   });
   // FILTER COUNTS, Nov 2026: faceted counts for the filter pickers. Each
@@ -230,11 +234,21 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
   let allCatCount = 0;
   const payerCounts: Record<string, number> = {};
   let allPayerCount = 0;
+  const dayCounts: Record<string, number> = {};
   (group.expenses || []).forEach((e: any) => {
     if (expSearchQ && !String(e.description || '').toLowerCase().includes(expSearchQ)) return;
-    if (!expPayer || e.paid_by_member_id === expPayer) { allCatCount++; catCounts[e.category] = (catCounts[e.category] || 0) + 1; }
-    if (!expCat || e.category === expCat) { allPayerCount++; payerCounts[e.paid_by_member_id] = (payerCounts[e.paid_by_member_id] || 0) + 1; }
+    const okCat = !expCat || e.category === expCat;
+    const okPayer = !expPayer || e.paid_by_member_id === expPayer;
+    const okDay = !expDays.length || expDays.includes(e.date);
+    if (okPayer && okDay) { allCatCount++; catCounts[e.category] = (catCounts[e.category] || 0) + 1; }
+    if (okCat && okDay) { allPayerCount++; payerCounts[e.paid_by_member_id] = (payerCounts[e.paid_by_member_id] || 0) + 1; }
+    if (okCat && okPayer) dayCounts[e.date] = (dayCounts[e.date] || 0) + 1;
   });
+  const clearExpFilters = () => { setExpSearch(''); setExpCat(null); setExpPayer(null); setExpDays([]); };
+  const dayLabel = expDays.length === 0 ? 'All' : expDays.length === 1 ? fmtDay(expDays[0]) : `${expDays.length} days`;
+  // "Show expenses" in the daily chart's tooltip: filter to that day and
+  // bring the list into view.
+  const showDay = (d: string) => { setExpDays([d]); requestAnimationFrame(() => expListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
   return (<div style={S}>
     {/* Top bar, Nov 2026: ← Groups stays left alone; Settings moves to
     the right as a gear icon only, grouped with the theme toggle
@@ -317,7 +331,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         <div style={{overflow:'hidden',width:'100%',touchAction:'pan-y'}} onTouchStart={onChartTouchStart} onTouchEnd={onChartTouchEnd}>
           <div style={{display:'flex',width:'200%',transition:'transform 0.3s ease',transform:catChart==='pie' ? 'translateX(0)' : 'translateX(-50%)'}}>
             <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><Pie data={catData} currency={cur} /></div>
-            <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><DailyBar expenses={group.expenses} myMemberId={group.myMemberId} view={catView} currency={cur} /></div>
+            <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><DailyBar expenses={group.expenses} myMemberId={group.myMemberId} view={catView} currency={cur} onShowDay={showDay} /></div>
           </div>
         </div>
         <div style={{display:'flex',justifyContent:'center',gap:0,marginTop:2}}>
@@ -350,7 +364,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         {catView==='members' && <p style={{fontSize:12,color:'var(--muted)'}}>Members = total paid by each member (gross, not net balance).</p>}
       </div>}
       {group.expenses.length===0 && <div style={emptyBox}><div style={{fontWeight:600}}>No expenses yet</div>{!group.isArchived && <div style={{fontSize:14,color:'var(--muted)',marginTop:6}}>Tap Add expense to log the first one.</div>}</div>}
-      {group.expenses.length>0 && (<div style={{marginBottom:12}}>
+      {group.expenses.length>0 && (<div ref={expListRef} style={{marginBottom:12,scrollMarginTop:16}}>
         <div style={{display:'flex',alignItems:'center',gap:8,background:'var(--card)',border:'var(--border-w) solid var(--muted)',borderRadius:'var(--radius-card)',minHeight:44,boxSizing:'border-box',padding:'0 12px'}}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" strokeWidth="2" strokeLinecap="round" style={{flexShrink:0}}><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
           <input style={{flex:1,minWidth:0,background:'transparent',border:'none',outline:'none',color:'var(--text)',fontSize:16,padding:0}} placeholder="Search expenses" value={expSearch} onChange={e=>setExpSearch(e.target.value)} aria-label="Search expenses" />
@@ -359,11 +373,12 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         <div style={{display:'flex',gap:8,marginTop:8,flexWrap:'wrap'}}>
           <button style={btn} onClick={()=>setShowExpCat(true)}>Category: {expCat || 'All'} ▾</button>
           <button style={btn} onClick={()=>setShowExpPayer(true)}>Paid by: {expPayer ? personDisplay(group, expPayer, null).label : 'All'} ▾</button>
-          {expFiltersActive && <button style={btn} onClick={()=>{setExpSearch(''); setExpCat(null); setExpPayer(null);}}>Clear filters</button>}
+          <button style={expDays.length ? {...btn,borderColor:'var(--tint-text)',color:'var(--tint-text)'} : btn} onClick={()=>setShowExpDay(true)}>Day: {dayLabel} ▾</button>
+          {expFiltersActive && <button style={btn} onClick={clearExpFilters}>Clear filters</button>}
         </div>
-        {expFiltersActive && <p style={{fontSize:13,color:'var(--muted)',marginTop:8,marginBottom:0}}>{filteredExpenses.length} of {group.expenses.length} expenses</p>}
+        {expFiltersActive && <p style={{fontSize:13,color:'var(--muted)',marginTop:8,marginBottom:0}}>{filteredExpenses.length} of {group.expenses.length} expenses{expDays.length>1 && expDays.length<=3 ? ' · ' + [...expDays].sort().reverse().map(fmtDay).join(', ') : ''}</p>}
       </div>)}
-      {group.expenses.length>0 && filteredExpenses.length===0 && <div style={{textAlign:'center',padding:'16px 0'}}><p style={{color:'var(--muted)'}}>No expenses match your filters.</p><button style={btn} onClick={()=>{setExpSearch(''); setExpCat(null); setExpPayer(null);}}>Clear filters</button></div>}
+      {group.expenses.length>0 && filteredExpenses.length===0 && <div style={{textAlign:'center',padding:'16px 0'}}><p style={{color:'var(--muted)'}}>No expenses match your filters.</p><button style={btn} onClick={clearExpFilters}>Clear filters</button></div>}
       {group.expenses.length>0 && filteredExpenses.length>0 && (() => {
         for (const e of filteredExpenses) {
           let g = dayGroups[dayGroups.length-1];
@@ -393,6 +408,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
       })()}
       {!showExpense && !group.isArchived && <button type="button" onClick={()=>setShowExpense(true)} style={{position:'fixed',zIndex:20,right:'max(16px, calc((100vw - 640px) / 2 + 16px))',bottom:'calc(20px + env(safe-area-inset-bottom, 0px))',height:56,padding:'0 22px 0 18px',borderRadius:'var(--radius-pill)',border:'none',background:'var(--text)',color:'var(--bg)',display:'flex',alignItems:'center',gap:8,fontWeight:700,fontSize:15,boxShadow:'0 8px 24px rgba(0,0,0,0.25)',cursor:'pointer'}}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Add expense</button>}
       {showExpCat && <CategoryPickerSheet current={expCat} allowAll counts={catCounts} allCount={allCatCount} onPick={(c:any)=>{setExpCat(c); setShowExpCat(false);}} onClose={()=>setShowExpCat(false)} />}
+      {showExpDay && <DayPickerSheet current={expDays} counts={dayCounts} onApply={(d)=>{setExpDays(d); setShowExpDay(false);}} onClose={()=>setShowExpDay(false)} />}
       {showExpPayer && <PayerPickerSheet group={group} current={expPayer} allowAll counts={payerCounts} allCount={allPayerCount} onPick={(m:any)=>{setExpPayer(m); setShowExpPayer(false);}} onClose={()=>setShowExpPayer(false)} />}
     </>}
     {tab==='balances' && <>
