@@ -4,6 +4,7 @@
 // Balances/suggestions are per currency, never converted. Activity log is append-only.
 import { CURRENCIES, CATEGORIES, equalSplit, percentSplit, balanceOf, simplify, formatAmount } from './logic';
 import { notifyGroupMembers, notifyUsers } from './push';
+import { budgetStatus, nextAlert, type AlertState, type Budget, type Share } from '../../shared/budget';
 
 export interface Env { DB: D1Database; TURNSTILE_SECRET?: string; VAPID_PRIVATE_KEY?: string; GOOGLE_CLIENT_SECRET?: string; }
 type Row = Record<string, any>;
@@ -1209,6 +1210,41 @@ async function handleRequest(req: Request, env: Env, ctx: ExecutionContext): Pro
         await env.DB.prepare('DELETE FROM group_members WHERE id=?').bind(targetId).run();
         return json(await groupDetail(env, g, user.id), 200, origin);
       }
+      // ---- My budget (private to the requester) ----
+      if (sub === 'budget' && req.method === 'PUT') {
+        const kind = body.kind === 'monthly' ? 'monthly' : body.kind === 'total' ? 'total' : null;
+        if (!kind) return err('Budget type must be total or monthly', 400, origin);
+        const amountMinor = typeof body.amountMinor === 'number' && Number.isInteger(body.amountMinor) ? body.amountMinor : 0;
+        if (amountMinor <= 0) return err('Enter a budget amount', 400, origin);
+        const currency = String(body.currency || '');
+        if (!(CURRENCIES as readonly string[]).includes(currency)) return err('Invalid currency', 400, origin);
+        let endDate: string | null = null;
+        if (kind === 'total' && body.endDate) {
+          endDate = String(body.endDate).slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) return err('End date must be YYYY-MM-DD', 400, origin);
+        }
+        let alertPct: number | null = null;
+        if (body.alertPct !== null && body.alertPct !== undefined) {
+          alertPct = Number(body.alertPct);
+          if (!Number.isInteger(alertPct) || alertPct < 10 || alertPct > 99) return err('Warning threshold must be 10–99%', 400, origin);
+        }
+        const b: Budget = { kind, amountMinor, currency, endDate, alertPct };
+        // Mark crossings that are already true as sent: setting or
+        // changing a budget never sends a push about what's on screen.
+        const today = String(body.today || '').slice(0, 10);
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(today) ? today : nowIso().slice(0, 10);
+        const st = budgetStatus(b, await memberShares(env, groupId, member.id), (await budgetRates(env, currency)).rates, day);
+        const alerts = nextAlert(null, st.periodKey, st.pct, alertPct, Date.now(), true).state;
+        const ts = nowIso();
+        await env.DB.prepare(`INSERT INTO member_budgets (id,group_id,member_id,kind,amount_minor,currency,end_date,alert_pct,alerts_sent,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(member_id) DO UPDATE SET kind=excluded.kind, amount_minor=excluded.amount_minor, currency=excluded.currency, end_date=excluded.end_date, alert_pct=excluded.alert_pct, alerts_sent=excluded.alerts_sent, updated_at=excluded.updated_at`)
+          .bind(uid(), groupId, member.id, kind, amountMinor, currency, endDate, alertPct, JSON.stringify(alerts), ts, ts).run();
+        return json(await groupDetail(env, g, user.id), 200, origin);
+      }
+      if (sub === 'budget' && req.method === 'DELETE') {
+        await env.DB.prepare('DELETE FROM member_budgets WHERE member_id=?').bind(member.id).run();
+        return json(await groupDetail(env, g, user.id), 200, origin);
+      }
       if (sub === 'expenses' && req.method === 'POST') return addExpense(env, g, user, body, origin, ctx);
       const de = sub.match(/^expenses\/([^/]+)$/);
       if (de && req.method === 'DELETE') {
@@ -1221,6 +1257,7 @@ async function handleRequest(req: Request, env: Env, ctx: ExecutionContext): Pro
         // PUSH, Nov 2026: notify the other members of this group that an
         // expense was deleted. Runs after the response (waitUntil) so the
         // delete is never delayed by a slow push service.
+        ctx.waitUntil(checkBudgetAlerts(env, g, user.id, [String(e.date)]));
         ctx.waitUntil(notifyGroupMembers(env, groupId, user.id, { title: `Expense deleted in ${g.name}`, body: `${user.name} deleted ${e.description} · ${formatAmount(e.amount_minor, e.currency)}`, url: `/?group=${groupId}`, tag: `expense-${e.id}` }));
         return json(await groupDetail(env, g, user.id), 200, origin);
       }
@@ -1361,6 +1398,75 @@ async function adminGroupDetail(env: Env, groupId: string, adminUserId: string) 
   };
 }
 
+// ---- Personal budgets (Dec 2026) -----------------------------------
+// Private to the member: groupDetail returns only the requester's own
+// budget. The maths lives in shared/budget.ts (the app runs the same
+// code for the Insights card and the Add expense hint); the Worker uses
+// it for alerts. Rates are /api/fx rates with the BUDGET currency as the
+// base, returned with the budget so the app converts exactly as alerts do.
+function budgetFromRow(r: Row): Budget {
+  return { kind: r.kind === 'monthly' ? 'monthly' : 'total', amountMinor: Number(r.amount_minor), currency: String(r.currency), endDate: r.end_date ? String(r.end_date) : null, alertPct: r.alert_pct === null || r.alert_pct === undefined ? null : Number(r.alert_pct) };
+}
+async function budgetRates(env: Env, base: string): Promise<{ rates: Record<string, number>; rateDate: string | null }> {
+  const fx = await fxRates(env, base);
+  if (!fx) return { rates: {}, rateDate: null };
+  try { return { rates: JSON.parse(String(fx.rates)) || {}, rateDate: fx.rate_date ? String(fx.rate_date) : null }; } catch { return { rates: {}, rateDate: null }; }
+}
+async function budgetOut(env: Env, memberId: string) {
+  const r = await env.DB.prepare('SELECT * FROM member_budgets WHERE member_id=?').bind(memberId).first<Row>();
+  if (!r) return null;
+  const b = budgetFromRow(r);
+  return { ...b, ...(await budgetRates(env, b.currency)) };
+}
+async function memberShares(env: Env, groupId: string, memberId: string): Promise<Share[]> {
+  const r = await env.DB.prepare('SELECT e.date, e.currency, s.amount_minor FROM expense_splits s JOIN expenses e ON e.id = s.expense_id WHERE e.group_id=? AND s.member_id=?').bind(groupId, memberId).all<Row>();
+  return (r.results || []).map((x: any) => ({ date: String(x.date), currency: String(x.currency), minor: Number(x.amount_minor) }));
+}
+function readAlertState(raw: unknown): AlertState | null {
+  if (!raw) return null;
+  try { const o = JSON.parse(String(raw)); return o && typeof o.period === 'string' ? o : null; } catch { return null; }
+}
+const monthName = (key: string) => { const [y, m] = key.split('-').map(Number); return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' }); };
+// After an expense is added, edited or deleted: re-check every budget in
+// the group and push a warning / over-budget alert where one was just
+// crossed. `dates` are the expense dates touched (old and new on an
+// edit); monthly budgets are checked for those months only, and only
+// push for the current month. The member who made the change gets no
+// push (they saw the hint in the sheet); their crossing is still marked
+// as sent so it doesn't arrive later.
+async function checkBudgetAlerts(env: Env, g: Row, actorUserId: string, dates: string[]): Promise<void> {
+  try {
+    const rows = await env.DB.prepare('SELECT b.*, gm.user_id FROM member_budgets b JOIN group_members gm ON gm.id = b.member_id WHERE b.group_id=?').bind(g.id).all<Row>();
+    const list = rows.results || [];
+    if (!list.length) return;
+    const now = Date.now();
+    const thisMonth = new Set([new Date(now).toISOString().slice(0, 7), new Date(now + 14 * 3600000).toISOString().slice(0, 7), new Date(now - 12 * 3600000).toISOString().slice(0, 7)]);
+    for (const r of list as any[]) {
+      const b = budgetFromRow(r);
+      if (b.alertPct === null) continue;
+      const shares = await memberShares(env, g.id, String(r.member_id));
+      const { rates } = await budgetRates(env, b.currency);
+      const days = b.kind === 'monthly' ? [...new Set(dates.map(d => d.slice(0, 7)))].map(m => `${m}-15`) : [new Date(now).toISOString().slice(0, 10)];
+      let state = readAlertState(r.alerts_sent);
+      for (const day of days) {
+        const st = budgetStatus(b, shares, rates, day);
+        const silent = r.user_id === actorUserId || (b.kind === 'monthly' && !thisMonth.has(st.periodKey));
+        const { send, state: next } = nextAlert(state, st.periodKey, st.pct, b.alertPct, now, silent);
+        state = next;
+        if (send) {
+          const approx = st.converted ? '≈ ' : '';
+          const label = b.kind === 'monthly' ? `${monthName(st.periodKey)}'s ` : '';
+          const body = send === 'over'
+            ? `You're ${approx}${formatAmount(-st.leftMinor, b.currency)} over ${label}budget of ${formatAmount(b.amountMinor, b.currency)}.`
+            : `You've used ${Math.floor(st.pct)}% of ${label}budget of ${formatAmount(b.amountMinor, b.currency)}. ${approx}${formatAmount(Math.max(0, st.leftMinor), b.currency)} left.`;
+          await notifyUsers(env, [String(r.user_id)], { title: `${g.name} · my budget`, body, url: `/?group=${g.id}`, tag: `budget-${g.id}` });
+        }
+      }
+      await env.DB.prepare('UPDATE member_budgets SET alerts_sent=? WHERE id=?').bind(JSON.stringify(state), r.id).run();
+    }
+  } catch { /* alerts are best-effort; never fail the write that triggered them */ }
+}
+
 async function groupDetail(env: Env, g: Row, userId: string) {
   const s = await groupSummary(env, g.id, userId);
   const myMemberRow = s.members.find(m=>m.user_id===userId) || null;
@@ -1375,9 +1481,10 @@ async function groupDetail(env: Env, g: Row, userId: string) {
   // breakdowns on Expenses — a true lazy load would need new endpoints
   // + frontend tab-triggered fetches, which is a bigger change for a
   // saving of only ~2 queries; the parallel fetch gets most of it.
-  const [activity, myHas] = await Promise.all([
+  const [activity, myHas, myBudget] = await Promise.all([
     env.DB.prepare(`SELECT * FROM activity_log WHERE group_id=? AND type IN (${MONEY_ACTIVITY_TYPES_SQL}) ORDER BY created_at DESC, id DESC LIMIT 51`).bind(g.id).all<Row>(),
     myMemberRow ? hasAnyExpense(env, g.id, myMemberRow.id) : Promise.resolve(false),
+    myMemberRow ? budgetOut(env, myMemberRow.id) : Promise.resolve(null),
   ]);
   const suggestions: any[] = [];
   const byCur = new Map<string, {memberId:string; balance:number}[]>();
@@ -1404,6 +1511,7 @@ async function groupDetail(env: Env, g: Row, userId: string) {
     hasMoreActivity: (activity.results||[]).length > 50,
     myMemberId: myMemberRow?.id || null,
     myHasExpense: myHas,
+    myBudget,
   };
 }
 
@@ -1450,6 +1558,7 @@ async function addExpense(env: Env, g: Row, user: Row, body: any, origin: string
   // PUSH, Nov 2026: notify the other members of this group. Runs after
   // the response (waitUntil) so the add is never delayed by a slow push
   // service. The actor is never notified about their own expense.
+  if (ctx) ctx.waitUntil(checkBudgetAlerts(env, g, user.id, [date]));
   if (ctx) ctx.waitUntil(notifyGroupMembers(env, g.id, user.id, { title: `New expense in ${g.name}`, body: `${user.name} added ${description} · ${formatAmount(amountMinor, currency)}`, url: `/?group=${g.id}`, tag: `expense-${eid}` }));
   return json(await groupDetail(env, g, user.id), 201, origin);
 }
@@ -1502,6 +1611,7 @@ async function editExpense(env: Env, g: Row, user: Row, e: Row, body: any, origi
   // PUSH, Nov 2026: notify the other members of this group. Runs after
   // the response (waitUntil). The body mirrors the Log detail (old ->
   // new amount when it changed).
+  if (ctx) ctx.waitUntil(checkBudgetAlerts(env, g, user.id, [date, String(e.date)]));
   if (ctx) ctx.waitUntil(notifyGroupMembers(env, g.id, user.id, { title: `Expense updated in ${g.name}`, body: `${user.name} edited ${detail}`, url: `/?group=${g.id}`, tag: `expense-${e.id}` }));
   return json(await groupDetail(env, g, user.id), 200, origin);
 }

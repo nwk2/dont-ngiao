@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, fmt, fromMinor, toMinor } from '../api';
 import { DateField, fmtDate, fmtDateShort, fmtDay, todayIso } from '../calendar';
 import { ExpenseModal } from '../components/ExpenseSheet';
+import { BudgetDetail, BudgetNudge, BudgetSheet, BudgetSummary, budgetNudgeDismissed, groupBudgetStatus } from '../components/Budget';
 import { OnboardingPrompts } from '../components/Onboarding';
 import { DailyBar, Pie } from '../pie';
 import { AsyncButton, useAction, CURRENCY_INFO, CurrencyPickerSheet, DayPickerSheet, filterBtn, CAT_GLYPH_VARS, CategoryPickerSheet, Chev, CloseButton, ConfirmSheet, EXP_CAT_COLORS, PayerPickerSheet, PickerSheet, S, Sheet, Sk, avatar, balCard, balHairline, balRow, btn, card, catIcon, currencyChip, emptyBox, homeCard, iconBtn, initials, input, logIcon, memberDotColor, noAccountChip, payerChip, personDisplay, pressable, primary, rowCard, tabPill, tabPillActive, tabTrack, dangerBtn, FieldError, wide } from '../ui';
@@ -89,6 +90,8 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
   const [showExpPayer, setShowExpPayer] = useState(false);
   const [catChart, setCatChart] = useState<'pie'|'bar'>('pie');
   const [showInsights, setShowInsights] = useState(false);
+  const [showBudget, setShowBudget] = useState(false);
+  const [nudgeHidden, setNudgeHidden] = useState(() => budgetNudgeDismissed(group.id));
   const [showMenu, setShowMenu] = useState(false);
   // Activity pagination, 50/page: group.activity is the first page from
   // groupDetail, extraActivity holds older pages appended below it.
@@ -226,6 +229,9 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
     return best && tot>0 ? { name: best, pct: Math.round(d[best]/tot*100) } : null;
   })();
   const fx = useFx();
+  // PERSONAL BUDGET, Dec 2026: status for the Insights card (shared/budget.ts).
+  const budgetSt = groupBudgetStatus(group);
+  const showNudge = !group.myBudget && !nudgeHidden && !group.isArchived && !!group.myMemberId;
   const spentHome = totalInHome(fx, spentByCur.map((x:any)=>({ minor: x.total, cur: x.c })));
   // Day groups for the expense list (expenses arrive sorted by date desc).
   const dayGroups: { date: string; items: any[]; totals: Record<string, number> }[] = [];
@@ -290,11 +296,22 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
       {(['expenses','balances'] as const).map(t=>(<button key={t} onClick={()=>changeTab(t)} style={tab===t?tabPillActive:tabPill}>{t==='expenses'?'Expenses':'Balances'}</button>))}
     </div>
     {tab==='expenses' && <>
-      {spentByCur.length>0 && <button type="button" aria-expanded={showInsights} onClick={()=>setShowInsights(v=>!v)} style={{...homeCard,width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,textAlign:'left',cursor:'pointer',padding:'14px 16px'}}>
+      {/* PERSONAL BUDGET, Dec 2026: the budget (or the "Set a budget" nudge)
+      is the top of the Insights card rather than a card of its own, so the
+      Expenses tab doesn't open with two summary cards. */}
+      {(spentByCur.length>0 || group.myBudget || showNudge) && <div style={{...homeCard,padding:'14px 16px'}}>
+      {/* While Insights is open the fuller budget view sits at its top, so
+      the summary here steps aside instead of showing the budget twice. */}
+      {group.myBudget && budgetSt && !showInsights && <BudgetSummary group={group} st={budgetSt} onOpen={()=>setShowInsights(true)} />}
+      {showNudge && <BudgetNudge groupId={group.id} onSet={()=>setShowBudget(true)} onDismiss={()=>setNudgeHidden(true)} />}
+      {((group.myBudget && !showInsights) || showNudge) && spentByCur.length>0 && <div style={{borderTop:balHairline,margin:'12px 0'}} />}
+      {spentByCur.length>0 && <button type="button" aria-expanded={showInsights} onClick={()=>setShowInsights(v=>!v)} style={{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,textAlign:'left',cursor:'pointer',padding:0,background:'transparent',border:'none',color:'var(--text)',font:'inherit'}}>
         <span style={{minWidth:0}}><strong style={{fontVariantNumeric:'tabular-nums'}}>{spentByCur.map((x:any)=>fmt(x.total,x.c)).join(' + ')}</strong> <span style={{color:'var(--muted)'}}>spent{spentHome !== null ? ` · about ${fmtEstimate(fx.home as string, spentHome)} in total` : ''}{topCat ? ` · ${topCat.name} ${topCat.pct}%` : ''}</span></span>
         <span style={{display:'flex',alignItems:'center',gap:4,color:'var(--muted)',fontSize:13,flexShrink:0}}>Insights <Chev open={showInsights} /></span>
       </button>}
-      {showInsights && <div style={card}><h3 style={{marginTop:0}}>{catView==='members' ? 'Paid by member' : 'Spend by category'}</h3>
+      </div>}
+      {showInsights && <div style={card}>{group.myBudget && budgetSt && <BudgetDetail group={group} st={budgetSt} onEdit={()=>setShowBudget(true)} />}
+        {group.myBudget && budgetSt && <div style={{borderTop:balHairline,margin:'0 0 12px'}} />}<h3 style={{marginTop:0}}>{catView==='members' ? 'Paid by member' : 'Spend by category'}</h3>
         {/* Chart controls, 2026-11-05: Group/Mine now use the same segmented
         pill language as the group tabs and Auth tabs (dark track, white
         active pill) instead of the old separate teal rectangles — the
@@ -331,7 +348,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         <div style={{overflow:'hidden',width:'100%',touchAction:'pan-y'}} onTouchStart={onChartTouchStart} onTouchEnd={onChartTouchEnd}>
           <div style={{display:'flex',width:'200%',transition:'transform 0.3s ease',transform:catChart==='pie' ? 'translateX(0)' : 'translateX(-50%)'}}>
             <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><Pie data={catData} currency={cur} /></div>
-            <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><DailyBar expenses={group.expenses} myMemberId={group.myMemberId} view={catView} currency={cur} onShowDay={showDay} /></div>
+            <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><DailyBar expenses={group.expenses} myMemberId={group.myMemberId} view={catView} currency={cur} onShowDay={showDay} refLine={catView==='mine' && budgetSt?.avgPerDayMinor && group.myBudget?.currency===cur ? { minor: budgetSt.avgPerDayMinor, label: `${fmt(budgetSt.avgPerDayMinor, cur)} a day` } : null} /></div>
           </div>
         </div>
         <div style={{display:'flex',justifyContent:'center',gap:0,marginTop:2}}>
@@ -579,6 +596,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
       <div className="flat-list" style={{marginTop:12,background:'var(--field)',borderRadius:'var(--radius-card)',overflow:'hidden'}}>
         <button className="flat-row" onClick={()=>{setShowMenu(false); setShowMembers(true);}}><span>Members</span><span style={{display:'flex',alignItems:'center',gap:6,color:'var(--muted)',minWidth:0,textAlign:'right'}}>{group.members.length}<Chev /></span></button>
         <button className="flat-row" onClick={()=>{setShowMenu(false); setShowLog(true);}}><span>Log</span><Chev /></button>
+        {group.myMemberId && !group.isArchived && <button className="flat-row" onClick={()=>{setShowMenu(false); setShowBudget(true);}}><span>My budget</span><span style={{display:'flex',alignItems:'center',gap:6,color:'var(--muted)'}}>{group.myBudget ? fmt(group.myBudget.amountMinor, group.myBudget.currency) + (group.myBudget.kind === 'monthly' ? ' / month' : '') : 'Not set'}<Chev /></span></button>}
         <button className="flat-row" onClick={()=>{setShowMenu(false); setShowSettings(true);}}><span>Group settings</span><Chev /></button>
         <button className="flat-row" onClick={()=>{setShowMenu(false); onFeedback();}}><span>Send feedback</span><Chev /></button>
       </div>
@@ -590,6 +608,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
       <button type="button" style={{...dangerBtn,...wide}} onClick={()=>{setDetailPayment(null); setConfirm({title:'Delete payment?',message:`Delete the ${fmt(p.amount_minor,p.currency)} payment from ${from.label} to ${to.label} on ${fmtDate(p.date)}? This cannot be undone.`,onError:(msg:string)=>setPaymentErrors(prev=>({...prev,[p.id]:msg})),action:async()=>{const d = await api(`/api/groups/${group.id}/payments/${p.id}`,'DELETE'); reload(d);}});}}>Delete payment</button>
     </Sheet>); })()}
     {detailExpense && <ExpenseDetailSheet group={group} expense={detailExpense} onClose={()=>setDetailExpense(null)} setConfirm={setConfirm} reload={reload} onEdit={()=>{setDetailExpense(null); setEditExpense(detailExpense);}} />}
+    {showBudget && <BudgetSheet group={group} onClose={()=>setShowBudget(false)} reload={(d?:any)=>{setShowBudget(false); reload(d);}} />}
     {showExpense && <ExpenseModal group={group} onClose={()=>setShowExpense(false)} reload={(d?:any)=>{setShowExpense(false); reload(d);}} />}
     {editExpense && <ExpenseModal group={group} expense={editExpense} onClose={()=>setEditExpense(null)} reload={(d?:any)=>{setEditExpense(null); reload(d);}} />}
     {settle && <SettleModal group={group} suggestion={settle} onClose={()=>setSettle(null)} reload={(d?:any)=>{setSettle(null); reload(d);}} />}

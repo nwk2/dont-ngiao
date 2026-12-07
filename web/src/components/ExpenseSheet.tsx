@@ -1,4 +1,6 @@
 import { Estimate } from './Fx';
+import { budgetHint } from './Budget';
+import { equalSplit, percentSplit } from '../../../shared/money';
 import React, { useState } from 'react';
 import { api, evaluateAmount, fmt, fromMinor, isAmountExpression, toMinor } from '../api';
 import { DateField, fmtDate, todayIso } from '../calendar';
@@ -170,6 +172,23 @@ export function ExpenseModal({ group, expense, onClose, reload }: any) {
           {showDate && <div style={{borderTop:balHairline,padding:14}}><DateField id="exp-date" value={date} onChange={setDate} autoOpen /></div>}
         </div>
         {expense && group.payments && group.payments.length > 0 && <p style={{fontSize:13,color:'var(--muted)',lineHeight:1.45,marginTop:12,marginBottom:0}}>People have already settled in this group — editing this expense will change balances.</p>}
+        {(() => {
+          // PERSONAL BUDGET, Dec 2026: one line on what this expense does to
+          // your budget. Only when you're in a valid split.
+          const me = group.myMemberId;
+          if (!group.myBudget || !me || !split.ok || totalMinor === null || !selected.includes(me)) return null;
+          const idx = selected.indexOf(me);
+          const mine = splitType === 'equal' ? equalSplit(totalMinor, selected.length, selected.indexOf(payer))[idx]
+            : splitType === 'exact' ? (toMinor(exact[me] || '', currency) || 0)
+            : percentSplit(totalMinor, selected.map(id => Number(percents[id]) || 0))[idx];
+          const h = budgetHint(group, { date, currency, minor: mine }, expense?.id);
+          if (!h) return null;
+          const tone = h.tone === 'over' ? { bg: 'var(--danger-bg)', fg: 'var(--danger-text)' } : h.tone === 'warn' ? { bg: 'var(--warn-bg)', fg: 'var(--warn-text)' } : { bg: 'var(--field)', fg: 'var(--muted)' };
+          return (<div role="status" style={{marginTop:12,borderRadius:'var(--radius-card)',background:tone.bg,padding:'10px 14px',display:'flex',gap:10,alignItems:'center',fontSize:14}}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={tone.fg} strokeWidth="2" strokeLinecap="round" aria-hidden="true" style={{flexShrink:0}}><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+            <span style={{color: h.tone === 'ok' ? 'var(--text)' : tone.fg}}>{h.text}</span>
+          </div>);
+        })()}
         <FieldError msg={modalError} top={12} />
         <AsyncButton disabled={(!!expense && !dirty) || !split.ok} style={{...primary,...wide, marginTop:8, ...((expense && !dirty) || !split.ok ? {background:'var(--accent-disabled)', borderColor:'var(--accent-disabled)', color:'var(--accent-text-disabled)', cursor:'not-allowed'} : {})}} onClick={async()=>{
           setModalError('');

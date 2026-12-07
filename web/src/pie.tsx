@@ -66,7 +66,7 @@ export function Pie({ data, currency }: { data: Record<string, number>; currency
     <Legend entries={entries} total={total} currency={currency} />
   </div>);
 }
-export function DailyBar({ expenses, myMemberId, view, currency, onShowDay }: { expenses: any[]; myMemberId: string | null; view: 'group' | 'mine'; currency: string; onShowDay?: (day: string) => void }) {
+export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refLine }: { expenses: any[]; myMemberId: string | null; view: 'group' | 'mine'; currency: string; onShowDay?: (day: string) => void; refLine?: { minor: number; label: string } | null }) {
   // Fit-to-width: measure the actual container width (ResizeObserver, so
   // it follows phone rotation / window resize), then scale the x-axis to
   // fit it — no horizontal scrolling inside the bar chart. The chart's
@@ -126,7 +126,9 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay }: { 
   const grandTotal = dayTotals.reduce((a,b)=>a+b,0);
   // No early return here: the tooltip's layout effect below is a hook, so
   // the empty state is returned after it (rules of hooks).
-  const maxTotal = Math.max(1, ...dayTotals);
+  // BUDGET LINE, Dec 2026: the scale includes the dashed average-per-day
+  // line so it never draws above the plot.
+  const maxTotal = Math.max(1, ...dayTotals, refLine ? refLine.minor : 0);
   const catTotals: Record<string, number> = {};
   for (const d of days) for (const [cat, v] of Object.entries(byDay.get(d)!)) catTotals[cat] = (catTotals[cat] || 0) + v;
   const legendEntries = Object.entries(catTotals).sort((a,b)=>b[1]-a[1]);
@@ -209,6 +211,7 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay }: { 
             <rect x={left + i * slot} y={top} width={slot} height={plotH + 28} fill="transparent" />
           </g>);
         })}
+      {refLine && (()=>{ const y = top + plotH - (refLine.minor / maxTotal) * plotH; return (<g aria-hidden="true"><line x1={left} x2={svgW - right} y1={y} y2={y} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="5 4" opacity={0.8} /><text x={svgW - right} y={y - 5} textAnchor="end" fontSize={10} fill="var(--muted)" stroke="var(--card)" strokeWidth={4} paintOrder="stroke" strokeLinejoin="round">{refLine.label}</text></g>); })()}
       </svg>
       {/* Hardcoded soft shadow on purpose: most themes set --shadow to
       none, and the tooltip needs to lift off the chart card it overlaps. */}

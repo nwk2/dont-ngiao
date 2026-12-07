@@ -55,7 +55,7 @@ web/                 Vite + React frontend, served as static assets by a Worker
   src/themes.ts      theme list + appearance (theme x System/Light/Dark) helpers
   themes.json        theme tokens; scripts/generate-themes.mjs builds src/themes.css
   src/screens/       Home (+ You), Group, Auth (+ reset password, invites), Admin
-  src/components/    ExpenseSheet (add/edit expense), FeedbackSheet, Onboarding prompts
+  src/components/    ExpenseSheet (add/edit expense), Budget (personal budget), FeedbackSheet, Onboarding prompts
   src/api.ts         API client, currency formatting, minor-unit helpers, push + onboarding helpers
   src/calendar.tsx   calendar date picker
   src/pie.tsx        SVG pie/donut + stacked bar chart
@@ -66,13 +66,15 @@ worker/              Cloudflare Worker API
   src/index.ts       REST API + auth, admin, invites, groups, expenses, payments
   src/logic.ts       balances, greedy simplification (re-exports shared/money.ts)
   src/push.ts        Web Push sender (VAPID)
-  migrations/0001–0010.sql   D1 schema (see docs/spec.md)
+  migrations/0001–0016.sql   D1 schema (see docs/spec.md; 0016 = personal budgets)
   wrangler.toml      Worker + D1 binding (DB)
 ```
 
 shared/
   money.ts           currencies, symbols, minor units, formatting, equal/percent
                      splits — imported by both web/ and worker/
+  budget.ts          personal budget maths (status, daily allowance, alert
+                     rules) — the app's Insights card and the Worker's alerts
 
 ## Local development
 
