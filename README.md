@@ -67,7 +67,8 @@ worker/              Cloudflare Worker API
   src/index.ts       REST API + auth, admin, invites, groups, expenses, payments
   src/logic.ts       balances, greedy simplification (re-exports shared/money.ts)
   src/push.ts        Web Push sender (VAPID)
-  migrations/0001–0016.sql   D1 schema (see docs/spec.md; 0016 = personal budgets)
+  migrations/0001–0017.sql   D1 schema (see docs/spec.md; 0016 = personal budgets,
+                             0017 = which groups count in My spending)
   wrangler.toml      Worker + D1 binding (DB)
 ```
 

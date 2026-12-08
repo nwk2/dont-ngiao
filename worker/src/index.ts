@@ -547,17 +547,23 @@ async function handleRequest(req: Request, env: Env, ctx: ExecutionContext): Pro
     // GET /api/me/spending: your SHARE of every expense in every group
     // you're in (archived ones included — it's still money you spent),
     // for the My spending screen and the Home card. Compact rows; the app
-    // groups them by month and converts to your home currency.
+    // groups them by month and converts to your home currency. Each group
+    // carries `included` (migration 0017): whether it counts in YOUR My
+    // spending. Excluded groups' shares are still returned, so the screen
+    // can show what's left out.
     if (path === '/api/me/spending' && req.method === 'GET') {
       const user = await authUser(req, env); if (!user) return err('Unauthorized', 401, origin);
-      const [groupsRes, sharesRes] = await Promise.all([
-        env.DB.prepare('SELECT g.id, g.name, g.icon, g.is_archived, (SELECT COUNT(*) FROM group_members x WHERE x.group_id = g.id) AS member_count FROM groups g JOIN group_members gm ON gm.group_id = g.id WHERE gm.user_id=?').bind(user.id).all<Row>(),
-        env.DB.prepare("SELECT e.group_id AS g, e.date AS d, e.currency AS c, CASE WHEN e.category='Uncategorized' THEN 'Other' ELSE COALESCE(e.category,'Other') END AS k, s.amount_minor AS m FROM expense_splits s JOIN expenses e ON e.id = s.expense_id JOIN group_members gm ON gm.id = s.member_id WHERE gm.user_id=? AND s.amount_minor <> 0").bind(user.id).all<Row>(),
-      ]);
-      return json({
-        groups: (groupsRes.results || []).map((g: any) => ({ id: g.id, name: g.name, icon: g.icon || null, isArchived: !!g.is_archived, memberCount: Number(g.member_count) })),
-        shares: (sharesRes.results || []).map((r: any) => ({ g: r.g, d: r.d, c: r.c, k: r.k, m: Number(r.m) })),
-      }, 200, origin);
+      return json(await spendingFor(env, user.id), 200, origin);
+    }
+    // PUT /api/me/spending/groups/:id  { include: boolean } — count this
+    // group in your My spending or not. Your own view only.
+    const spendInc = path.match(/^\/api\/me\/spending\/groups\/([^/]+)$/);
+    if (spendInc && req.method === 'PUT') {
+      const user = await authUser(req, env); if (!user) return err('Unauthorized', 401, origin);
+      if (typeof body.include !== 'boolean') return err('include must be true or false', 400, origin);
+      const r = await env.DB.prepare('UPDATE group_members SET include_in_spending=? WHERE group_id=? AND user_id=?').bind(body.include ? 1 : 0, spendInc[1], user.id).run();
+      if (!r.meta || !r.meta.changes) return err('Not a group member', 404, origin);
+      return json(await spendingFor(env, user.id), 200, origin);
     }
     if (path === '/api/me/push-subscription' && req.method === 'DELETE') {
       const user = await authUser(req, env); if (!user) return err('Unauthorized', 401, origin);
@@ -1480,6 +1486,19 @@ async function checkBudgetAlerts(env: Env, g: Row, actorUserId: string, dates: s
       await env.DB.prepare('UPDATE member_budgets SET alerts_sent=? WHERE id=?').bind(JSON.stringify(state), r.id).run();
     }
   } catch { /* alerts are best-effort; never fail the write that triggered them */ }
+}
+
+// My spending (Dec 2026): your groups (with whether each counts) and your
+// share of every expense in them, as compact rows.
+async function spendingFor(env: Env, userId: string) {
+  const [groupsRes, sharesRes] = await Promise.all([
+    env.DB.prepare('SELECT g.id, g.name, g.icon, g.is_archived, gm.include_in_spending, (SELECT COUNT(*) FROM group_members x WHERE x.group_id = g.id) AS member_count FROM groups g JOIN group_members gm ON gm.group_id = g.id WHERE gm.user_id=?').bind(userId).all<Row>(),
+    env.DB.prepare("SELECT e.group_id AS g, e.date AS d, e.currency AS c, CASE WHEN e.category='Uncategorized' THEN 'Other' ELSE COALESCE(e.category,'Other') END AS k, s.amount_minor AS m FROM expense_splits s JOIN expenses e ON e.id = s.expense_id JOIN group_members gm ON gm.id = s.member_id WHERE gm.user_id=? AND s.amount_minor <> 0").bind(userId).all<Row>(),
+  ]);
+  return {
+    groups: (groupsRes.results || []).map((g: any) => ({ id: g.id, name: g.name, icon: g.icon || null, isArchived: !!g.is_archived, memberCount: Number(g.member_count), included: g.include_in_spending === null || g.include_in_spending === undefined ? true : !!Number(g.include_in_spending) })),
+    shares: (sharesRes.results || []).map((r: any) => ({ g: r.g, d: r.d, c: r.c, k: r.k, m: Number(r.m) })),
+  };
 }
 
 async function groupDetail(env: Env, g: Row, userId: string) {

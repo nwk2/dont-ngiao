@@ -24,7 +24,7 @@ export function Home({ user, setUser, onLogout, setAuthNotice, groups, loadGroup
   const [showCreate, setShowCreate] = useState(false);
   // MY SPENDING, Dec 2026: your share across groups, reloaded whenever the
   // group list does (so it follows adds/edits made inside a group).
-  const spending = useSpending(groups);
+  const [spending, setSpending] = useSpending(groups);
   const [showSpending, setShowSpending] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   // Your messages can be opened from the reply banner, from Settings, or from a
@@ -37,7 +37,7 @@ export function Home({ user, setUser, onLogout, setAuthNotice, groups, loadGroup
   // Home, then You, then scrolling back to Home. It now replaces Home
   // via an early return, like App replaces Home with GroupView and like
   // SettingsView replaces itself with the archived view.
-  if (showSpending) return <SpendingView data={spending} onBack={()=>setShowSpending(false)} onOpenGroup={(id)=>{ setShowSpending(false); loadGroup(id); }} />;
+  if (showSpending) return <SpendingView data={spending} setData={setSpending} onBack={()=>setShowSpending(false)} onOpenGroup={(id)=>{ setShowSpending(false); loadGroup(id); }} />;
   if (showSettings) return <SettingsView user={user} setUser={setUser} onLogout={onLogout} setAuthNotice={setAuthNotice} groups={groups} loadGroups={loadGroups} loadGroup={loadGroup} onBack={()=>setShowSettings(false)} setError={setError}  appearance={appearance} setAppearance={setAppearance} onFeedback={onFeedback} unreadReplies={unreadReplies} showMessages={showMessages} setShowMessages={setShowMessages} refreshMeta={refreshMeta} />;
     const totals: any[] = groups?.totals || [];
     const openTotals = totals.filter((t:any)=>t.balance!==0);
