@@ -544,6 +544,21 @@ async function handleRequest(req: Request, env: Env, ctx: ExecutionContext): Pro
       await env.DB.prepare('INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth, created_at=excluded.created_at').bind(uid(), user.id, endpoint, p256dh, auth, nowIso()).run();
       return json({ ok: true }, 200, origin);
     }
+    // GET /api/me/spending: your SHARE of every expense in every group
+    // you're in (archived ones included — it's still money you spent),
+    // for the My spending screen and the Home card. Compact rows; the app
+    // groups them by month and converts to your home currency.
+    if (path === '/api/me/spending' && req.method === 'GET') {
+      const user = await authUser(req, env); if (!user) return err('Unauthorized', 401, origin);
+      const [groupsRes, sharesRes] = await Promise.all([
+        env.DB.prepare('SELECT g.id, g.name, g.icon, g.is_archived, (SELECT COUNT(*) FROM group_members x WHERE x.group_id = g.id) AS member_count FROM groups g JOIN group_members gm ON gm.group_id = g.id WHERE gm.user_id=?').bind(user.id).all<Row>(),
+        env.DB.prepare("SELECT e.group_id AS g, e.date AS d, e.currency AS c, CASE WHEN e.category='Uncategorized' THEN 'Other' ELSE COALESCE(e.category,'Other') END AS k, s.amount_minor AS m FROM expense_splits s JOIN expenses e ON e.id = s.expense_id JOIN group_members gm ON gm.id = s.member_id WHERE gm.user_id=? AND s.amount_minor <> 0").bind(user.id).all<Row>(),
+      ]);
+      return json({
+        groups: (groupsRes.results || []).map((g: any) => ({ id: g.id, name: g.name, icon: g.icon || null, isArchived: !!g.is_archived, memberCount: Number(g.member_count) })),
+        shares: (sharesRes.results || []).map((r: any) => ({ g: r.g, d: r.d, c: r.c, k: r.k, m: Number(r.m) })),
+      }, 200, origin);
+    }
     if (path === '/api/me/push-subscription' && req.method === 'DELETE') {
       const user = await authUser(req, env); if (!user) return err('Unauthorized', 401, origin);
       const endpoint = String(body.endpoint || '');

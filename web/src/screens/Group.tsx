@@ -231,6 +231,11 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
   const fx = useFx();
   // PERSONAL BUDGET, Dec 2026: status for the Insights card (shared/budget.ts).
   const budgetSt = groupBudgetStatus(group);
+  // JUST ME, Dec 2026: a group with only you in it works as a personal
+  // tracker — no Balances tab, no balance card, no Paid by filter, and
+  // rows show the amount and category instead of lent/borrowed. Inviting
+  // someone turns it back into a normal group.
+  const solo = group.members.length === 1;
   const showNudge = !group.myBudget && !nudgeHidden && !group.isArchived && !!group.myMemberId;
   const spentHome = totalInHome(fx, spentByCur.map((x:any)=>({ minor: x.total, cur: x.c })));
   // Day groups for the expense list (expenses arrive sorted by date desc).
@@ -275,10 +280,10 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
     No avatar stack (Wai's choice) and no currency pill — pills were
     just removed from Balances for the same repetition reason. */}
     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,color:'var(--muted)',fontSize:13,lineHeight:1.4,marginTop:0,marginBottom:16}}>
-      <span style={{display:'flex',flexWrap:'wrap',alignItems:'center',columnGap:8}}><span>{group.members.length} {group.members.length===1?'member':'members'} · {group.defaultCurrency}</span><RateLine currencies={[group.defaultCurrency, ...currencies.filter((c:string)=>c!==group.defaultCurrency)]} /></span>
+      <span style={{display:'flex',flexWrap:'wrap',alignItems:'center',columnGap:8}}><span>{solo ? 'Personal' : `${group.members.length} members`} · {group.defaultCurrency}</span><RateLine currencies={[group.defaultCurrency, ...currencies.filter((c:string)=>c!==group.defaultCurrency)]} /></span>
     </div>
     {error && <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:12}}><span style={{color:'var(--danger-text)'}}>{error}</span><button style={btn} onClick={()=>reload()}>Retry</button></div>}
-    {group.expenses.length>0 && (<div style={{...homeCard,padding:18,marginBottom:16}}>
+    {group.expenses.length>0 && !solo && (<div style={{...homeCard,padding:18,marginBottom:16}}>
       {myOpen.length===0 ? (<div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}>
         <span>All settled in this group</span>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--tint-text)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg>
@@ -292,10 +297,10 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         </div>))}
       </>)}
     </div>)}
-    <div style={tabTrack}>
+    {!solo && <div style={tabTrack}>
       {(['expenses','balances'] as const).map(t=>(<button key={t} onClick={()=>changeTab(t)} style={tab===t?tabPillActive:tabPill}>{t==='expenses'?'Expenses':'Balances'}</button>))}
-    </div>
-    {tab==='expenses' && <>
+    </div>}
+    {(tab==='expenses' || solo) && <>
       {/* PERSONAL BUDGET, Dec 2026: the budget (or the "Set a budget" nudge)
       is the top of the Insights card rather than a card of its own, so the
       Expenses tab doesn't open with two summary cards. */}
@@ -389,7 +394,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         </div>
         <div style={{display:'flex',gap:8,marginTop:8,flexWrap:'wrap'}}>
           <button style={filterBtn(expCat!==null)} onClick={()=>setShowExpCat(true)}>Category: {expCat || 'All'} ▾</button>
-          <button style={filterBtn(expPayer!==null)} onClick={()=>setShowExpPayer(true)}>Paid by: {expPayer ? personDisplay(group, expPayer, null).label : 'All'} ▾</button>
+          {!solo && <button style={filterBtn(expPayer!==null)} onClick={()=>setShowExpPayer(true)}>Paid by: {expPayer ? personDisplay(group, expPayer, null).label : 'All'} ▾</button>}
           <button style={filterBtn(expDays.length>0)} onClick={()=>setShowExpDay(true)}>Day: {dayLabel} ▾</button>
           {expFiltersActive && <button style={btn} onClick={clearExpFilters}>Clear filters</button>}
         </div>
@@ -417,8 +422,8 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
               : { label:'not involved', amt:fmt(e.amount_minor,e.currency), color:'var(--muted)' };
             return (<div key={e.id} style={{...balRow,cursor:'pointer',borderBottom:ei===arr.length-1?'none':balHairline}} {...pressable(()=>setDetailExpense(e))}>
               <span style={{width:40,height:40,borderRadius:12,background:EXP_CAT_COLORS[e.category] || 'var(--field)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>{catIcon(e.category)}</span>
-              <div style={{flex:1,minWidth:0,lineHeight:1.4}}><div style={{fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{e.description}</div><div style={{fontSize:13,color:'var(--muted)'}}>{iPaid ? 'You' : e.payerName} paid {fmt(e.amount_minor,e.currency)}</div></div>
-              <div style={{display:'flex',flexDirection:'column',alignItems:'flex-end',flexShrink:0,lineHeight:1.4}}><div style={{fontSize:12,color:net.color}}>{net.label}</div><strong style={{whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums',color:net.color}}>{net.amt}</strong><Estimate minor={e.amount_minor} cur={e.currency} style={{fontSize:12}} /></div>
+              <div style={{flex:1,minWidth:0,lineHeight:1.4}}><div style={{fontWeight:600,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{e.description}</div><div style={{fontSize:13,color:'var(--muted)'}}>{solo ? e.category : <>{iPaid ? 'You' : e.payerName} paid {fmt(e.amount_minor,e.currency)}</>}</div></div>
+              {solo ? <div style={{display:'flex',flexDirection:'column',alignItems:'flex-end',flexShrink:0,lineHeight:1.4}}><strong style={{whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums'}}>{fmt(e.amount_minor,e.currency)}</strong><Estimate minor={e.amount_minor} cur={e.currency} /></div> : <div style={{display:'flex',flexDirection:'column',alignItems:'flex-end',flexShrink:0,lineHeight:1.4}}><div style={{fontSize:12,color:net.color}}>{net.label}</div><strong style={{whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums',color:net.color}}>{net.amt}</strong><Estimate minor={e.amount_minor} cur={e.currency} style={{fontSize:12}} /></div>}
             </div>);
           })}</div>
         </div>));
@@ -428,7 +433,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
       {showExpDay && <DayPickerSheet current={expDays} counts={dayCounts} onApply={(d)=>{setExpDays(d); setShowExpDay(false);}} onClose={()=>setShowExpDay(false)} />}
       {showExpPayer && <PayerPickerSheet group={group} current={expPayer} allowAll counts={payerCounts} allCount={allPayerCount} onPick={(m:any)=>{setExpPayer(m); setShowExpPayer(false);}} onClose={()=>setShowExpPayer(false)} />}
     </>}
-    {tab==='balances' && <>
+    {tab==='balances' && !solo && <>
       {/* EMPTY STATE, 2026-11-05: a group with no balances, no settle
       suggestions and no payments gets ONE designed zero-state card
       instead of "No balances yet." + "All settled." plus a bare

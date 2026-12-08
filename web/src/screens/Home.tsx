@@ -8,6 +8,7 @@ import { MessagesSheet } from '../components/MessagesSheet';
 import { Announcements } from '../components/Announcements';
 import { Estimate, HomeCurrencySheet } from '../components/Fx';
 import { openRateSheet, totalInHome, fmtEstimate, useFx } from '../fx';
+import { SpendingCard, SpendingView, monthSpentInGroup, useSpending } from '../components/Spending';
 
 export function HomeSkeleton({ user }: { user: any }) {
   return (<div style={S} aria-label="Loading">
@@ -21,6 +22,10 @@ export function HomeSkeleton({ user }: { user: any }) {
 export function Home({ user, setUser, onLogout, setAuthNotice, groups, loadGroups, loadGroup, error, setError, appearance, setAppearance, onFeedback, announcements, unreadReplies, refreshMeta, openMessages, onMessagesOpened }: any) {
   const fx = useFx();
   const [showCreate, setShowCreate] = useState(false);
+  // MY SPENDING, Dec 2026: your share across groups, reloaded whenever the
+  // group list does (so it follows adds/edits made inside a group).
+  const spending = useSpending(groups);
+  const [showSpending, setShowSpending] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   // Your messages can be opened from the reply banner, from Settings, or from a
   // reply push notification (/?messages=1).
@@ -32,6 +37,7 @@ export function Home({ user, setUser, onLogout, setAuthNotice, groups, loadGroup
   // Home, then You, then scrolling back to Home. It now replaces Home
   // via an early return, like App replaces Home with GroupView and like
   // SettingsView replaces itself with the archived view.
+  if (showSpending) return <SpendingView data={spending} onBack={()=>setShowSpending(false)} onOpenGroup={(id)=>{ setShowSpending(false); loadGroup(id); }} />;
   if (showSettings) return <SettingsView user={user} setUser={setUser} onLogout={onLogout} setAuthNotice={setAuthNotice} groups={groups} loadGroups={loadGroups} loadGroup={loadGroup} onBack={()=>setShowSettings(false)} setError={setError}  appearance={appearance} setAppearance={setAppearance} onFeedback={onFeedback} unreadReplies={unreadReplies} showMessages={showMessages} setShowMessages={setShowMessages} refreshMeta={refreshMeta} />;
     const totals: any[] = groups?.totals || [];
     const openTotals = totals.filter((t:any)=>t.balance!==0);
@@ -69,6 +75,7 @@ export function Home({ user, setUser, onLogout, setAuthNotice, groups, loadGroup
       {heroOverall !== null && <div style={{borderTop:'1px solid var(--hero-rule)',marginTop:12,paddingTop:12,fontSize:14}}>About {fmtEstimate(fx.home as string, Math.abs(heroOverall))} {heroOverall >= 0 ? 'owed to you' : 'you owe'} overall <span style={{color:'var(--hero-muted)',fontSize:12}}>· today’s rate</span></div>}
       {openTotals.length > 1 && heroOverall === null && <p style={{fontSize:13,color:'var(--hero-muted)',marginBottom:0}}>Each currency stays separate. Nothing is converted.</p>}
     </div>)}
+    <SpendingCard data={spending} onOpen={()=>setShowSpending(true)} />
     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
       <h2 style={{margin:0}}>Your groups</h2>
       <button style={{...primary,borderRadius:'var(--radius-pill)',padding:'10px 18px'}} onClick={()=>setShowCreate(true)}>+ New group</button>
@@ -83,12 +90,17 @@ export function Home({ user, setUser, onLogout, setAuthNotice, groups, loadGroup
       const my: any[] = g.myBalances || [];
       const openMy = my.filter((b:any)=>b.balance!==0);
       const noExpenses = (g.expenseCount ?? 0) === 0;
+      // JUST ME: a group with only you in it has no balance to show, so its
+      // card shows this month's spend instead of "Settled".
+      const solo = g.memberCount === 1;
+      const soloMonth = solo ? monthSpentInGroup(spending, g.id) : {};
       return (<div key={g.id} style={{...homeCard,cursor:'pointer',display:'flex',gap:14,alignItems:'flex-start'}} {...pressable(()=>loadGroup(g.id))}>
         <span aria-hidden="true" style={{width:44,height:44,borderRadius:14,background:'var(--field)',display:'flex',alignItems:'center',justifyContent:'center',fontFamily:'var(--display)',fontWeight:800,fontSize:groupMark(g.name).isEmoji?22:18,flexShrink:0}}>{groupMark(g.name).mark}</span>
         <div style={{flex:1,minWidth:0}}>
         <strong style={{fontSize:17}}>{g.name}</strong>
-        <div style={{fontSize:13,color:'var(--muted)',marginTop:6}}>{g.memberCount ?? '?'} {(g.memberCount===1)?'person':'people'} · {noExpenses ? 'No expenses yet' : `${g.expenseCount} ${g.expenseCount===1?'expense':'expenses'}`}{spent.length>0 ? ` · ${spent.map((s:any)=>fmt(s.amount,s.currency)).join(' + ')} spent` : ''}</div>
-        {!noExpenses && openMy.length===0 && <div style={{marginTop:8,fontSize:14,color:'var(--muted)',display:'flex',alignItems:'center',gap:6}}>Settled <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg></div>}
+        <div style={{fontSize:13,color:'var(--muted)',marginTop:6}}>{solo ? 'Personal' : `${g.memberCount ?? '?'} people`} · {noExpenses ? 'No expenses yet' : `${g.expenseCount} ${g.expenseCount===1?'expense':'expenses'}`}{spent.length>0 ? ` · ${spent.map((s:any)=>fmt(s.amount,s.currency)).join(' + ')} spent` : ''}</div>
+        {solo && !noExpenses && <div style={{marginTop:8,fontSize:14,fontVariantNumeric:'tabular-nums'}}>{Object.keys(soloMonth).length ? `${Object.entries(soloMonth).map(([c,m])=>fmt(m,c)).join(' + ')} this month` : <span style={{color:'var(--muted)'}}>Nothing this month</span>}</div>}
+        {!solo && !noExpenses && openMy.length===0 && <div style={{marginTop:8,fontSize:14,color:'var(--muted)',display:'flex',alignItems:'center',gap:6}}>Settled <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg></div>}
         {openMy.length>0 && <div style={{marginTop:8}}>{groupBalancesByVerb(openMy).map((vg:any,gi:number)=>vg.items.map((b:any,i:number)=>(<div key={b.currency} style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:8,fontSize:14,color:b.balance>0?'var(--tint-text)':'var(--danger-text)',...(i===0 && gi>0 ? {borderTop:balHairline,paddingTop:8,marginTop:8} : {})}}><span>{i===0 ? vg.verb : ''}</span><span style={{display:'inline-flex',alignItems:'baseline',gap:8}}><Estimate minor={b.balance} cur={b.currency} /><span style={{whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums',fontWeight:600}}>{fmt(Math.abs(b.balance),b.currency)}</span></span></div>)))}</div>}
         </div>
       </div>);

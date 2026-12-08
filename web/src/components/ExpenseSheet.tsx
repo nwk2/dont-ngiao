@@ -27,6 +27,10 @@ export function ExpenseModal({ group, expense, onClose, reload }: any) {
   //   The input is sized to its content (ch) so the symbol + digits
   //   centre as one group (2026-11-06).
   const [modalError, setModalError] = useState('');
+  // JUST ME, Dec 2026: in a group with only you in it there's nobody to
+  // pay or split with, so the Paid by and Split rows are hidden (the
+  // defaults — you paid, split equally among the one member — still hold).
+  const solo = group.members.length === 1;
   // EDIT, Nov 2026: when `expense` is passed, every field pre-fills from
   // it. The original split mode is not stored on the expense row, so an
   // edit always starts as 'exact' with the stored per-person amounts —
@@ -150,8 +154,8 @@ export function ExpenseModal({ group, expense, onClose, reload }: any) {
           <label style={{display:'block',padding:'10px 14px 12px'}}><span style={{display:'block',fontSize:13,color:'var(--muted)',marginBottom:6}}>Description</span><input style={{...input,margin:0}} placeholder="What was it for?" value={description} onChange={e=>setDescription(e.target.value)} aria-label="Description" /></label>
           <button type="button" onClick={()=>setShowCategoryPicker(true)} style={rowBtn}><span style={{fontSize:15,color:'var(--muted)',flexShrink:0}}>Category</span><span style={{flex:1}} /><span style={{display:'flex',alignItems:'center',gap:8}}><span style={{width:28,height:28,borderRadius:8,background:EXP_CAT_COLORS[category] || 'var(--muted)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>{catIcon(category)}</span><span style={{fontSize:15}}>{category}</span></span><Chev /></button>
           <button type="button" onClick={()=>setShowCurrencyPicker(true)} style={rowBtn}><span style={{fontSize:15,color:'var(--muted)',flexShrink:0}}>Currency</span><span style={{flex:1}} /><span style={{display:'flex',alignItems:'center',gap:6}}><span style={{fontSize:15}}>{currency}</span><span style={{fontSize:15,color:'var(--muted)'}}>· {CURRENCY_INFO[currency]?.name || ''}</span></span><Chev /></button>
-          <button type="button" onClick={()=>setShowPayerPicker(true)} style={rowBtn}><span style={{fontSize:15,color:'var(--muted)',flexShrink:0}}>Paid by</span><span style={{flex:1}} /><span style={{display:'flex',alignItems:'center',gap:8}}><span style={{...avatar,width:28,height:28,fontSize:12,background:memberDotColor(group,payer)}}>{initials(payerPerson.name)}</span><span style={{fontSize:15}}>{payerPerson.label}</span></span><Chev /></button>
-          <button type="button" onClick={()=>setShowSplit(v=>!v)} style={rowBtn}><span style={{fontSize:15,color:'var(--muted)',flexShrink:0}}>Split</span><span style={{flex:1}} /><span style={{fontSize:15,color:split.ok?'var(--text)':'var(--warn-text)'}}>{splitLabel} · {selected.length} {selected.length===1?'person':'people'}</span><Chev open={showSplit} /></button>
+          {!solo && <button type="button" onClick={()=>setShowPayerPicker(true)} style={rowBtn}><span style={{fontSize:15,color:'var(--muted)',flexShrink:0}}>Paid by</span><span style={{flex:1}} /><span style={{display:'flex',alignItems:'center',gap:8}}><span style={{...avatar,width:28,height:28,fontSize:12,background:memberDotColor(group,payer)}}>{initials(payerPerson.name)}</span><span style={{fontSize:15}}>{payerPerson.label}</span></span><Chev /></button>}
+          {!solo && <button type="button" onClick={()=>setShowSplit(v=>!v)} style={rowBtn}><span style={{fontSize:15,color:'var(--muted)',flexShrink:0}}>Split</span><span style={{flex:1}} /><span style={{fontSize:15,color:split.ok?'var(--text)':'var(--warn-text)'}}>{splitLabel} · {selected.length} {selected.length===1?'person':'people'}</span><Chev open={showSplit} /></button>}
           {showSplit && <div style={{borderTop:balHairline,padding:14}}>
             <div role="radiogroup" aria-label="Split type" style={{...tabTrack,marginBottom:8}}>
               {([['equal','Equal'],['exact','Exact'],['percent','%']] as const).map(([k,l])=>(<button key={k} type="button" role="radio" aria-checked={splitType===k} onClick={()=>setSplitType(k)} style={splitType===k?tabPillActive:tabPill}>{l}</button>))}

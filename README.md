@@ -55,7 +55,8 @@ web/                 Vite + React frontend, served as static assets by a Worker
   src/themes.ts      theme list + appearance (theme x System/Light/Dark) helpers
   themes.json        theme tokens; scripts/generate-themes.mjs builds src/themes.css
   src/screens/       Home (+ You), Group, Auth (+ reset password, invites), Admin
-  src/components/    ExpenseSheet (add/edit expense), Budget (personal budget), FeedbackSheet, Onboarding prompts
+  src/components/    ExpenseSheet (add/edit expense), Budget (personal budget), Spending (My spending),
+                     FeedbackSheet, Onboarding prompts
   src/api.ts         API client, currency formatting, minor-unit helpers, push + onboarding helpers
   src/calendar.tsx   calendar date picker
   src/pie.tsx        SVG pie/donut + stacked bar chart
