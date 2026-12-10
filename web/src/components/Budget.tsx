@@ -63,12 +63,7 @@ function summaryLine(b: Budget, st: BudgetStatus): { text: string; color: string
   const cur = b.currency;
   if (st.leftMinor < 0) return { text: `${fmt(-st.leftMinor, cur)} over${b.kind === 'monthly' ? ' · resets on the 1st' : ''}`, color: 'var(--danger-text)' };
   if (b.kind === 'total' && st.periodEnd && st.daysLeft === 0) return { text: `${fmt(st.leftMinor, cur)} under`, color: 'var(--tint-text)' };
-  if (st.todayAllowanceMinor !== null) {
-    const todayLeft = st.todayAllowanceMinor - st.todaySpentMinor;
-    const t = todayLeft >= 0 ? `${fmt(todayLeft, cur)} left today` : `${fmt(-todayLeft, cur)} over today`;
-    return { text: `${t} · ${fmt(st.leftMinor, cur)} left${b.kind === 'monthly' ? ' this month' : ' in total'}`, color: todayLeft < 0 || st.pct >= 80 ? 'var(--warn-text)' : 'var(--tint-text)' };
-  }
-  return { text: `${fmt(st.leftMinor, cur)} left`, color: st.pct >= 80 ? 'var(--warn-text)' : 'var(--tint-text)' };
+  return { text: `${fmt(st.leftMinor, cur)} left${b.kind === 'monthly' ? ' this month' : ' in total'}`, color: st.pct >= 80 ? 'var(--warn-text)' : 'var(--tint-text)' };
 }
 function uncountedLine(st: BudgetStatus) {
   const parts = Object.entries(st.uncounted).map(([c, m]) => fmt(m, c));
@@ -80,8 +75,6 @@ export function BudgetSummary({ group, st, onOpen }: { group: any; st: BudgetSta
   const b: GroupBudget = group.myBudget;
   const cur = b.currency;
   const total = { label: b.kind === 'monthly' ? 'Month' : 'Total', spent: st.spentMinor, of: b.amountMinor };
-  const today = st.todayAllowanceMinor !== null ? { label: 'Today', spent: st.todaySpentMinor, of: st.todayAllowanceMinor } : null;
-  const meters = today && (today.of > 0 ? today.spent / today.of : 1) > (total.spent / total.of) ? [today, total] : today ? [total, today] : [total];
   const line = summaryLine(b, st);
   const unc = uncountedLine(st);
   return (<button type="button" onClick={onOpen} aria-label="Open my budget" style={{display:'block',width:'100%',textAlign:'left',background:'transparent',border:'none',padding:0,color:'var(--text)',cursor:'pointer',font:'inherit'}}>
@@ -89,7 +82,7 @@ export function BudgetSummary({ group, st, onOpen }: { group: any; st: BudgetSta
       <span style={{fontSize:13,fontWeight:700}}>{heading(b, st)}</span>
       <span style={{fontSize:12,color:'var(--muted)',whiteSpace:'nowrap'}}>{rightLabel(b, st)}</span>
     </div>
-    <div style={{display:'flex',gap:16}}>{meters.map(m => <Meter key={m.label} label={m.label} spent={m.spent} of={m.of} cur={cur} />)}</div>
+    <div style={{display:'flex',gap:16}}><Meter label={total.label} spent={total.spent} of={total.of} cur={cur} /></div>
     <div style={{fontSize:13,fontWeight:600,color:line.color,marginTop:8}}>{line.text}</div>
     {b.kind === 'total' && !st.periodEnd && st.spentMinor > 0 && st.dayIndex === null && <div style={{fontSize:13,color:'var(--muted)',marginTop:2}}>{fmt(Math.round(st.spentMinor / Math.max(1, daysSince(st.periodStart))), cur)} a day over {daysSince(st.periodStart)} {daysSince(st.periodStart) === 1 ? 'day' : 'days'}</div>}
     {unc && <div style={{fontSize:12,color:'var(--muted)',marginTop:4}}>{unc}</div>}
@@ -101,7 +94,6 @@ function daysSince(iso: string) { const [y, m, d] = iso.split('-').map(Number); 
 export function BudgetDetail({ group, st, onEdit }: { group: any; st: BudgetStatus; onEdit: () => void }) {
   const b: GroupBudget = group.myBudget;
   const cur = b.currency;
-  const before = st.spentMinor - st.todaySpentMinor;
   return (<div style={{marginBottom:14}}>
     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10}}>
       <span style={{fontSize:13,fontWeight:700}}>{heading(b, st)}</span>
@@ -109,10 +101,6 @@ export function BudgetDetail({ group, st, onEdit }: { group: any; st: BudgetStat
     </div>
     <Meter label={b.kind === 'monthly' ? 'Month' : 'Total'} spent={st.spentMinor} of={b.amountMinor} cur={cur} />
     <div style={{fontSize:13,color:summaryLine(b, st).color,fontWeight:600,margin:'6px 0 12px'}}>{st.leftMinor >= 0 ? `${Math.floor(st.pct)}% used · ${fmt(st.leftMinor, cur)} left` : `${fmt(-st.leftMinor, cur)} over${b.kind === 'monthly' ? ' · resets on the 1st' : ''}`}</div>
-    {st.todayAllowanceMinor !== null && <>
-      <Meter label="Today" spent={st.todaySpentMinor} of={st.todayAllowanceMinor} cur={cur} />
-      <div style={{fontSize:13,color:'var(--muted)',marginTop:6}}>{fmt(b.amountMinor - before, cur)} ÷ {st.daysLeft} {st.daysLeft === 1 ? 'day' : 'days'} left, today included{st.avgPerDayMinor !== null ? ` · ${fmt(st.avgPerDayMinor, cur)} a day on average` : ''}</div>
-    </>}
     {b.kind === 'total' && !st.periodEnd && <div style={{fontSize:13,color:'var(--muted)'}}>Add an end date to get a daily amount.</div>}
     {uncountedLine(st) && <div style={{fontSize:12,color:'var(--muted)',marginTop:6}}>{uncountedLine(st)}</div>}
     {st.converted && <div style={{fontSize:12,color:'var(--muted)',marginTop:4}}>Other currencies at {b.rateDate ? `the ${shortDate(b.rateDate)}` : "today's"} rate.</div>}
