@@ -761,7 +761,7 @@ async function handleRequest(req: Request, env: Env, ctx: ExecutionContext): Pro
     }
     if (path === '/api/admin/users' && req.method === 'GET') {
       const admin = await authAdmin(req, env); if (!admin) return err('Admin access required', 403, origin);
-      const users = await env.DB.prepare('SELECT id, name, email, is_admin, created_at FROM users WHERE LENGTH(password_hash) > 0 ORDER BY created_at').bind().all<Row>();
+      const users = await env.DB.prepare('SELECT id, name, email, is_admin, created_at FROM users WHERE LENGTH(password_hash) > 0 OR google_sub IS NOT NULL ORDER BY created_at DESC').bind().all<Row>();
       return json({ users: (users.results || []).map((u: any) => ({ id: u.id, name: u.name, email: u.email, isAdmin: !!u.is_admin, createdAt: u.created_at })) }, 200, origin);
     }
     const ar = path.match(/^\/api\/admin\/users\/([^/]+)\/reset$/);
