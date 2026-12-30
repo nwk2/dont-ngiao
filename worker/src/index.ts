@@ -761,15 +761,16 @@ async function handleRequest(req: Request, env: Env, ctx: ExecutionContext): Pro
     }
     if (path === '/api/admin/users' && req.method === 'GET') {
       const admin = await authAdmin(req, env); if (!admin) return err('Admin access required', 403, origin);
-      const users = await env.DB.prepare('SELECT id, name, email, is_admin, created_at FROM users WHERE LENGTH(password_hash) > 0 OR google_sub IS NOT NULL ORDER BY created_at DESC').bind().all<Row>();
-      return json({ users: (users.results || []).map((u: any) => ({ id: u.id, name: u.name, email: u.email, isAdmin: !!u.is_admin, createdAt: u.created_at })) }, 200, origin);
+      const users = await env.DB.prepare('SELECT id, name, email, is_admin, created_at, LENGTH(COALESCE(password_hash,\'\')) > 0 AS has_password, google_sub IS NOT NULL AS google_linked FROM users WHERE LENGTH(password_hash) > 0 OR google_sub IS NOT NULL ORDER BY created_at DESC').bind().all<Row>();
+      return json({ users: (users.results || []).map((u: any) => ({ id: u.id, name: u.name, email: u.email, isAdmin: !!u.is_admin, createdAt: u.created_at, hasPassword: !!u.has_password, googleLinked: !!u.google_linked })) }, 200, origin);
     }
     const ar = path.match(/^\/api\/admin\/users\/([^/]+)\/reset$/);
     if (ar && req.method === 'POST') {
       const admin = await authAdmin(req, env); if (!admin) return err('Admin access required', 403, origin);
       const targetId = decodeURIComponent(ar[1]);
-      const target = await env.DB.prepare('SELECT id, name, email FROM users WHERE id=?').bind(targetId).first<Row>();
+      const target = await env.DB.prepare('SELECT id, name, email, password_hash FROM users WHERE id=?').bind(targetId).first<Row>();
       if (!target) return err('User not found', 404, origin);
+      if (!target.password_hash) return err('This user signs in with Google and has no password to reset', 400, origin);
       // Invalidate any previous links for this user, then issue one new
       // link. The plain token is returned ONCE, here, for the admin to
       // copy and send himself — it is never stored, and never returned

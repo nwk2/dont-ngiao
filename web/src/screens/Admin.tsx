@@ -245,10 +245,13 @@ export function AdminView() {
       <div style={{fontSize:14,lineHeight:1.6,marginTop:12}}>
         <div style={{display:'flex',justifyContent:'space-between',gap:12,padding:'8px 0',borderTop:balHairline}}><span style={{color:'var(--muted)'}}>Email</span><span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{selectedUser.email}</span></div>
         <div style={{display:'flex',justifyContent:'space-between',gap:12,padding:'8px 0',borderTop:balHairline}}><span style={{color:'var(--muted)'}}>Joined</span><span>{fmtDay(selectedUser.createdAt)}</span></div>
-        <div style={{display:'flex',justifyContent:'space-between',gap:12,padding:'8px 0',borderTop:balHairline,borderBottom:balHairline}}><span style={{color:'var(--muted)'}}>Role</span><span>{selectedUser.isAdmin ? 'Admin' : 'Member'}</span></div>
+        <div style={{display:'flex',justifyContent:'space-between',gap:12,padding:'8px 0',borderTop:balHairline}}><span style={{color:'var(--muted)'}}>Role</span><span>{selectedUser.isAdmin ? 'Admin' : 'Member'}</span></div>
+        <div style={{display:'flex',justifyContent:'space-between',gap:12,padding:'8px 0',borderTop:balHairline,borderBottom:balHairline}}><span style={{color:'var(--muted)'}}>Sign-in</span><span>{selectedUser.googleLinked && selectedUser.hasPassword ? 'Google + password' : selectedUser.googleLinked ? 'Google' : 'Email + password'}</span></div>
       </div>
+      {selectedUser.hasPassword && <>
       <p style={{fontSize:13,color:'var(--muted)'}}>Creates a single-use reset link and copies it. Send it to them yourself; the app doesn't email it.</p>
       <AsyncButton style={{...primary,...wide}} disabled={resettingId===selectedUser.id} onClick={async()=>{ await doReset(selectedUser); setSelectedUser(null); }}>Create password reset link</AsyncButton>
+      </>}
     </PickerSheet>}
     {filtered.length>0 && <div style={balCard}>{filtered.map((u:any,ui:number,arr:any[])=>(<div key={u.id} style={{...balRow,borderBottom:ui===arr.length-1?'none':balHairline,cursor:'pointer'}} onClick={()=>setSelectedUser(u)}><div style={{flex:1,minWidth:0}}><strong>{u.name}</strong>{u.isAdmin ? <span style={adminChip}>Admin</span> : null}<div style={{fontSize:13,color:'var(--muted)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{u.email}</div><div style={{fontSize:13,color:'var(--muted)'}}>Joined {fmtDay(u.createdAt)}</div></div><span style={{color:'var(--muted)',flexShrink:0}}>›</span></div>))}</div>}
     </>)}
