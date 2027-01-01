@@ -963,7 +963,21 @@ async function handleRequest(req: Request, env: Env, ctx: ExecutionContext): Pro
     // ---- Groups list / create ----
     if (path === '/api/groups' && req.method === 'GET') {
       const user = await authUser(req, env); if (!user) return err('Unauthorized', 401, origin);
-      const memberships = await env.DB.prepare('SELECT group_id FROM group_members WHERE user_id=?').bind(user.id).all<Row>();
+      // ORDER, Jan 2027: most recently active first. Activity = the newest
+      // expense or payment added in the group, or when you joined it if
+      // nothing's been added since (so a brand-new group starts at the top
+      // and a quiet one sinks). This query had no ORDER BY, so groups came
+      // back in whatever order SQLite returned the membership rows —
+      // oldest first in practice, but not guaranteed. Promise.all below
+      // keeps this order. Timestamps are all nowIso() strings, so they
+      // compare correctly as text; COALESCE because SQLite's scalar MAX()
+      // is NULL if any argument is.
+      const memberships = await env.DB.prepare(`SELECT gm.group_id FROM group_members gm WHERE gm.user_id=?
+        ORDER BY MAX(
+          COALESCE((SELECT MAX(e.created_at) FROM expenses e WHERE e.group_id = gm.group_id), ''),
+          COALESCE((SELECT MAX(p.created_at) FROM payments p WHERE p.group_id = gm.group_id), ''),
+          COALESCE(gm.created_at, '')
+        ) DESC, gm.created_at DESC, gm.group_id`).bind(user.id).all<Row>();
       const active: any[] = []; const archived: any[] = []; const totals: Record<string, number> = {};
       // PERFORMANCE, Nov 2026: this loop used to await each group's
       // summary sequentially, so Home load cost was N x one-group cost.
