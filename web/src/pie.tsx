@@ -20,10 +20,10 @@ export const CAT_COLORS: Record<string, string> = {
   'Shopping': 'var(--cat-shopping)',
   'Other': 'var(--cat-other)',
 };
-function catColor(cat: string) { return CAT_COLORS[cat] || 'var(--muted)'; }
+export function catColor(cat: string) { return CAT_COLORS[cat] || 'var(--muted)'; }
 // Short label for the top of a bar: "¥980", "¥39.4k", "S$1.2k", "₩1.5M".
 // Rough on purpose; the exact figure is in the tap tooltip.
-function compact(minor: number, cur: string) {
+export function compact(minor: number, cur: string) {
   const major = isZeroDecimal(cur) ? minor : minor / 100;
   const sym = fmt(0, cur).replace(/[\d.,]+$/, '');
   const short = (v: number, unit: string) => `${sym}${(v >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString()}${unit}`;
@@ -35,18 +35,21 @@ const longDay = (day: string) => {
   const d = new Date(`${day}T00:00:00`);
   return isNaN(d.getTime()) ? day : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 };
-function Legend({ entries, total, currency }: { entries: [string, number][]; total: number; currency: string }) {
+function Legend({ entries, total, currency, extra }: { entries: [string, number][]; total: number; currency: string; extra?: (cat: string) => React.ReactNode }) {
   return (<div style={{width:'100%',maxWidth:360}}>
     {entries.map(([cat, v]) => (<div key={cat} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,padding:'6px 0'}}>
       <span style={{display:'flex',alignItems:'center',gap:8,minWidth:0}}><span style={{width:10,height:10,borderRadius:'50%',background:catColor(cat),flexShrink:0}} />{cat}</span>
-      <span style={{whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums'}}>{fmt(v, currency)} ({((v/total)*100).toFixed(1)}%)</span>
+      {extra ? <span style={{display:'flex',alignItems:'baseline',gap:10,whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums'}}><span>{fmt(v, currency)}</span>{extra(cat)}</span>
+        : <span style={{whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums'}}>{fmt(v, currency)} ({((v/total)*100).toFixed(1)}%)</span>}
     </div>))}
   </div>);
 }
-export function Pie({ data, currency }: { data: Record<string, number>; currency: string }) {
+/** centreLabel replaces "total" under the amount; legendExtra swaps the
+ *  legend's percentage for a per-category note (the tracker's "vs usual"). */
+export function Pie({ data, currency, centreLabel, legendExtra, emptyText }: { data: Record<string, number>; currency: string; centreLabel?: string; legendExtra?: (cat: string) => React.ReactNode; emptyText?: string }) {
   const entries = Object.entries(data).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
   const total = entries.reduce((a,[,v])=>a+v,0);
-  if (total === 0) return <p style={{color:'var(--muted)'}}>No spend in {currency} yet.</p>;
+  if (total === 0) return <p style={{color:'var(--muted)'}}>{emptyText || `No spend in ${currency} yet.`}</p>;
   const totalStr = fmt(total, currency);
   const centreSize = totalStr.length > 9 ? 12 : 16;
   let acc = 0;
@@ -62,12 +65,14 @@ export function Pie({ data, currency }: { data: Record<string, number>; currency
     <svg viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Spend by category pie chart">
       {isFullCircle ? (<><circle cx={100} cy={100} r={80} fill={slices[0].color} stroke="var(--card)" strokeWidth={2} /><circle cx={100} cy={100} r={48} fill="var(--card)" /></>) : slices.map(s=><path key={s.cat} d={s.d} fill={s.color} stroke="var(--card)" strokeWidth={2} />)}
       <text x={100} y={98} textAnchor="middle" fontSize={centreSize} fontWeight={700} fill="var(--text)" style={{fontVariantNumeric:'tabular-nums'}}>{totalStr}</text>
-      <text x={100} y={116} textAnchor="middle" fontSize={11} fill="var(--muted)">total</text>
+      <text x={100} y={116} textAnchor="middle" fontSize={11} fill="var(--muted)">{centreLabel || 'total'}</text>
     </svg>
-    <Legend entries={entries} total={total} currency={currency} />
+    <Legend entries={entries} total={total} currency={currency} extra={legendExtra} />
   </div>);
 }
-export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refLine }: { expenses: any[]; myMemberId: string | null; view: 'group' | 'mine'; currency: string; onShowDay?: (day: string) => void; refLine?: { minor: number; label: string } | null }) {
+/** month: when given ('YYYY-MM'), the chart always shows that month and
+ *  hides its own ‹ › nav; the tracker's card-level selector drives it. */
+export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refLine, month }: { expenses: any[]; myMemberId: string | null; view: 'group' | 'mine'; currency: string; onShowDay?: (day: string) => void; refLine?: { minor: number; label: string } | null; month?: string }) {
   // Fit-to-width: measure the actual container width (ResizeObserver, so
   // it follows phone rotation / window resize), then scale the x-axis to
   // fit it — no horizontal scrolling inside the bar chart. The chart's
@@ -93,7 +98,7 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
   const [sel, setSel] = React.useState<string | null>(null);
   const tipRef = React.useRef<HTMLDivElement | null>(null);
   const [tipPos, setTipPos] = React.useState<{ left: number; top: number } | null>(null);
-  React.useEffect(() => { setSel(null); }, [view, currency]);
+  React.useEffect(() => { setSel(null); }, [view, currency, month]);
   React.useEffect(() => {
     if (!sel) return;
     const onDown = (e: PointerEvent) => {
@@ -134,14 +139,14 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
   const spendDays = Array.from(byDay.keys()).sort();
   const firstDay = spendDays[0] || null, lastDay = spendDays[spendDays.length - 1] || null;
   const spanDays = firstDay && lastDay ? daysBetweenIso(firstDay, lastDay) + 1 : 0;
-  const monthly = spanDays > MONTHLY_AFTER_DAYS;
+  const monthly = !!month || spanDays > MONTHLY_AFTER_DAYS;
   const today = todayIso();
   // The nav stops at this month: a future-dated expense shouldn't add a
   // month that's all S$0.00 a day (unless every expense is in the future).
   const lastMonth = lastDay ? (firstDay!.slice(0, 7) <= today.slice(0, 7) && lastDay.slice(0, 7) > today.slice(0, 7) ? today.slice(0, 7) : lastDay.slice(0, 7)) : '';
   const months = monthly && firstDay && lastDay ? monthsBetween(firstDay.slice(0, 7), lastMonth) : [];
   const [pickedMonth, setPickedMonth] = React.useState<string | null>(null);
-  const curMonth = monthly ? (pickedMonth && months.includes(pickedMonth) ? pickedMonth : months.includes(today.slice(0, 7)) ? today.slice(0, 7) : months[months.length - 1]) : null;
+  const curMonth = month ? month : monthly ? (pickedMonth && months.includes(pickedMonth) ? pickedMonth : months.includes(today.slice(0, 7)) ? today.slice(0, 7) : months[months.length - 1]) : null;
   const days: string[] = !firstDay ? [] : monthly && curMonth ? monthDays(curMonth) : rangeDays(firstDay, lastDay as string);
   const rowOf = (d: string) => byDay.get(d) || {};
   const dayTotals = days.map(d => Object.values(rowOf(d)).reduce((a,b)=>a+b,0));
@@ -246,7 +251,7 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
   const navBtn = (label: string, disabled: boolean, onClick: () => void, d: string) => (
     <button type="button" aria-label={label} disabled={disabled} onClick={onClick} style={{width:40,height:40,borderRadius:'50%',border:'none',background:'var(--field)',color:'var(--text)',display:'flex',alignItems:'center',justifyContent:'center',cursor:disabled ? 'default' : 'pointer',opacity:disabled ? 0.35 : 1,padding:0}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg></button>);
   return (<div style={{display:'flex',flexDirection:'column',alignItems:'center'}}>
-    {monthly && curMonth && <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',width:'100%',margin:'0 0 10px'}}>
+    {monthly && curMonth && !month && <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',width:'100%',margin:'0 0 10px'}}>
       {navBtn('Previous month', months.indexOf(curMonth) <= 0, () => { setSel(null); setPickedMonth(months[months.indexOf(curMonth) - 1]); }, 'M15 18l-6-6 6-6')}
       <strong aria-live="polite">{new Date(Number(curMonth.slice(0, 4)), Number(curMonth.slice(5, 7)) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</strong>
       {navBtn('Next month', months.indexOf(curMonth) >= months.length - 1, () => { setSel(null); setPickedMonth(months[months.indexOf(curMonth) + 1]); }, 'M9 18l6-6-6-6')}
@@ -330,6 +335,6 @@ const isoToUtc = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.s
 const utcToIso = (t: number) => new Date(t).toISOString().slice(0, 10);
 function daysBetweenIso(a: string, b: string) { return Math.round((isoToUtc(b) - isoToUtc(a)) / 86400000); }
 function rangeDays(a: string, b: string) { const out: string[] = []; for (let t = isoToUtc(a); t <= isoToUtc(b); t += 86400000) out.push(utcToIso(t)); return out; }
-function monthDays(m: string) { const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); const last = new Date(Date.UTC(y, mo, 0)).getUTCDate(); return Array.from({ length: last }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`); }
-function shiftMonthKey(m: string, by: number) { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + by, 1)); return d.toISOString().slice(0, 7); }
-function monthsBetween(a: string, b: string) { const out: string[] = []; for (let m = a; m <= b; m = shiftMonthKey(m, 1)) out.push(m); return out; }
+export function monthDays(m: string) { const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); const last = new Date(Date.UTC(y, mo, 0)).getUTCDate(); return Array.from({ length: last }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`); }
+export function shiftMonthKey(m: string, by: number) { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + by, 1)); return d.toISOString().slice(0, 7); }
+export function monthsBetween(a: string, b: string) { const out: string[] = []; for (let m = a; m <= b; m = shiftMonthKey(m, 1)) out.push(m); return out; }

@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, fmt, fromMinor, toMinor } from '../api';
 import { DateField, fmtDate, fmtDateShort, fmtDay, todayIso } from '../calendar';
 import { ExpenseModal } from '../components/ExpenseSheet';
+import { TrackerInsights } from '../tracker';
 import { BudgetDetail, BudgetNudge, BudgetSheet, BudgetSummary, budgetNudgeDismissed, groupBudgetStatus } from '../components/Budget';
 import { OnboardingPrompts } from '../components/Onboarding';
 import { DailyBar, Pie } from '../pie';
@@ -173,7 +174,11 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
   // none (so the chart is never blank). An empty group shows the
   // default currency (currencies is empty, so the last fallback wins).
   const cur = (catCur && currencies.includes(catCur)) ? catCur : (currencies.includes(group.defaultCurrency) ? group.defaultCurrency : (currencies[0] || group.defaultCurrency));
-  const catData = (catView==='group' ? group.categoryGroup?.[cur] : group.categoryMine?.[cur]) || {};
+  // JUST ME, Jan 2027: with one member, Group, Mine and Members all show
+  // the same money, so the switch is hidden and the chart uses Mine (which
+  // is what the budget's dashed line is drawn against).
+  const catV: 'group'|'mine'|'members' = group.members.length === 1 ? 'mine' : catView;
+  const catData = (catV==='group' ? group.categoryGroup?.[cur] : group.categoryMine?.[cur]) || {};
   // BY MEMBER VIEW, Nov 2026: per-member total PAID (gross) in the
   // selected currency, computed from the loaded expenses (no BE change
   // — group.expenses already carries payer + amount + currency).
@@ -260,6 +265,10 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
   // "Show expenses" in the daily chart's tooltip: filter to that day and
   // bring the list into view.
   const showDay = (d: string) => { setExpDays([d]); requestAnimationFrame(() => expListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
+  // TRACKER INSIGHTS, Jan 2027: "Show December's expenses" sets the Day
+  // filter to that month's days that have expenses (same as picking the
+  // month in the Day picker); Clear filters undoes it.
+  const showMonth = (m: string) => { const ds = Array.from(new Set((group.expenses || []).map((e: any) => e.date).filter((d: string) => typeof d === 'string' && d.startsWith(m)))) as string[]; if (!ds.length) return; setExpDays(ds.sort()); requestAnimationFrame(() => expListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); };
   return (<div style={S}>
     {/* Top bar, Nov 2026: ← Groups stays left alone; Settings moves to
     the right as a gear icon only, grouped with the theme toggle
@@ -308,7 +317,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
       {/* While Insights is open the fuller budget view sits at its top, so
       the summary here steps aside instead of showing the budget twice. */}
       {group.myBudget && budgetSt && !showInsights && <BudgetSummary group={group} st={budgetSt} onOpen={()=>setShowInsights(true)} />}
-      {showNudge && <BudgetNudge groupId={group.id} onSet={()=>setShowBudget(true)} onDismiss={()=>setNudgeHidden(true)} />}
+      {showNudge && <BudgetNudge solo={solo} groupId={group.id} onSet={()=>setShowBudget(true)} onDismiss={()=>setNudgeHidden(true)} />}
       {((group.myBudget && !showInsights) || showNudge) && spentByCur.length>0 && <div style={{borderTop:balHairline,margin:'12px 0'}} />}
       {spentByCur.length>0 && <button type="button" aria-expanded={showInsights} onClick={()=>setShowInsights(v=>!v)} style={{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,textAlign:'left',cursor:'pointer',padding:0,background:'transparent',border:'none',color:'var(--text)',font:'inherit'}}>
         <span style={{minWidth:0}}><strong style={{fontVariantNumeric:'tabular-nums'}}>{spentByCur.map((x:any)=>fmt(x.total,x.c)).join(' + ')}</strong> <span style={{color:'var(--muted)'}}>spent{spentHome !== null ? ` · about ${fmtEstimate(fx.home as string, spentHome)} in total` : ''}{topCat ? ` · ${topCat.name} ${topCat.pct}%` : ''}</span></span>
@@ -316,7 +325,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
       </button>}
       </div>}
       {showInsights && <div style={card}>{group.myBudget && budgetSt && <BudgetDetail group={group} st={budgetSt} onEdit={()=>setShowBudget(true)} />}
-        {group.myBudget && budgetSt && <div style={{borderTop:balHairline,margin:'0 0 12px'}} />}<h3 style={{marginTop:0}}>{catView==='members' ? 'Paid by member' : 'Spend by category'}</h3>
+        {group.myBudget && budgetSt && <div style={{borderTop:balHairline,margin:'0 0 12px'}} />}<h3 style={{marginTop:0}}>{catV==='members' ? 'Paid by member' : 'Spend by category'}</h3>
         {/* Chart controls, 2026-11-05: Group/Mine now use the same segmented
         pill language as the group tabs and Auth tabs (dark track, white
         active pill) instead of the old separate teal rectangles — the
@@ -328,11 +337,11 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         is N-ary (picker fits). appearance:none + custom chevron, so the
         native select arrows don't double up with the chevron. */}
         <div style={{display:'flex',gap:8,alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'}}>
-          <div style={{...tabTrack, flexShrink:0}}>
-            <button style={catView==='group'?tabPillActive:tabPill} onClick={()=>setCatView('group')}>Group</button>
-            <button style={catView==='mine'?tabPillActive:tabPill} onClick={()=>setCatView('mine')}>Mine</button>
-            <button style={catView==='members'?tabPillActive:tabPill} onClick={()=>setCatView('members')}>Members</button>
-          </div>
+          {!solo && <div style={{...tabTrack, flexShrink:0}}>
+            <button style={catV==='group'?tabPillActive:tabPill} onClick={()=>setCatView('group')}>Group</button>
+            <button style={catV==='mine'?tabPillActive:tabPill} onClick={()=>setCatView('mine')}>Mine</button>
+            <button style={catV==='members'?tabPillActive:tabPill} onClick={()=>setCatView('members')}>Members</button>
+          </div>}
           {currencies.length>1 && <span style={{display:'flex',alignItems:'center',gap:4,marginLeft:'auto'}}><select aria-label="Chart currency" style={{background:'transparent',border:'none',color:'var(--text)',fontSize:14,padding:'8px 0',appearance:'none',cursor:'pointer',outline:'none'}} value={cur} onChange={e=>setCatCur(e.target.value)}>{currencies.map(c=><option key={c}>{c}</option>)}</select><span aria-hidden="true" style={{color:'var(--muted)',pointerEvents:'none'}}>▾</span></span>}
         </div>
         {/* BY MEMBER VIEW, Nov 2026: the pie/bar carousel is category-
@@ -341,7 +350,8 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         stays mounted for Group/Mine only, so DailyBar's view prop
         (typed 'group' | 'mine') still type-checks — TypeScript narrows
         catView inside the catView!=='members' branch. */}
-        {catView!=='members' && (<>
+        {solo && <TrackerInsights expenses={group.expenses} myMemberId={group.myMemberId} currency={cur} onShowDay={showDay} onShowMonth={showMonth} refLine={budgetSt?.avgPerDayMinor && group.myBudget?.currency===cur ? { minor: budgetSt.avgPerDayMinor, label: `${fmt(budgetSt.avgPerDayMinor, cur)} a day` } : null} />}
+        {!solo && catV!=='members' && (<>
         {/* Carousel, swipe (and dots): both panels stay mounted in a
         200%-wide flex track, so tapping a dot slides the track, and a
         horizontal swipe on the chart does the same (left: pie -> bar,
@@ -353,7 +363,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         <div style={{overflow:'hidden',width:'100%',touchAction:'pan-y'}} onTouchStart={onChartTouchStart} onTouchEnd={onChartTouchEnd}>
           <div style={{display:'flex',width:'200%',transition:'transform 0.3s ease',transform:catChart==='pie' ? 'translateX(0)' : 'translateX(-50%)'}}>
             <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><Pie data={catData} currency={cur} /></div>
-            <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><DailyBar expenses={group.expenses} myMemberId={group.myMemberId} view={catView} currency={cur} onShowDay={showDay} refLine={catView==='mine' && budgetSt?.avgPerDayMinor && group.myBudget?.currency===cur ? { minor: budgetSt.avgPerDayMinor, label: `${fmt(budgetSt.avgPerDayMinor, cur)} a day` } : null} /></div>
+            <div style={{width:'50%',flexShrink:0,boxSizing:'border-box'}}><DailyBar expenses={group.expenses} myMemberId={group.myMemberId} view={catV} currency={cur} onShowDay={showDay} refLine={catV==='mine' && budgetSt?.avgPerDayMinor && group.myBudget?.currency===cur ? { minor: budgetSt.avgPerDayMinor, label: `${fmt(budgetSt.avgPerDayMinor, cur)} a day` } : null} /></div>
           </div>
         </div>
         <div style={{display:'flex',justifyContent:'center',gap:0,marginTop:2}}>
@@ -361,7 +371,7 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
           <button type="button" aria-label="Show bar chart" aria-pressed={catChart==='bar'} style={{width:44,height:28,border:'none',padding:0,background:'transparent',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center'}} onClick={()=>setCatChart('bar')}><span style={{width:8,height:8,borderRadius:'50%',background:catChart==='bar' ? 'var(--accent)' : 'var(--border)'}} /></button>
         </div>
         </>)}
-        {catView==='members' && (<div style={{width:'100%',maxWidth:360}}>
+        {catV==='members' && (<div style={{width:'100%',maxWidth:360}}>
           {memberGrandTotal===0 ? <p style={{color:'var(--muted)'}}>No spend in {cur} yet.</p> : memberTotals.map((r) => {
             const pct = (r.total / memberGrandTotal) * 100;
             const label = (group.myMemberId && r.memberId===group.myMemberId) ? 'You' : r.name;
@@ -382,8 +392,8 @@ export function GroupView({ group, setGroup, tab, setTab, back, reload, error, s
         what was already visible (Group/Mine labels, dots, currency
         picker). Only the non-obvious Mine distinction is kept, shortened
         to one clause — Group needs no explanation at all. */}
-        {catView==='mine' && <p style={{fontSize:12,color:'var(--muted)'}}>Mine = your shares only.</p>}
-        {catView==='members' && <p style={{fontSize:12,color:'var(--muted)'}}>Members = total paid by each member (gross, not net balance).</p>}
+        {catV==='mine' && !solo && <p style={{fontSize:12,color:'var(--muted)'}}>Mine = your shares only.</p>}
+        {catV==='members' && <p style={{fontSize:12,color:'var(--muted)'}}>Members = total paid by each member (gross, not net balance).</p>}
       </div>}
       {group.expenses.length===0 && <div style={emptyBox}><div style={{fontWeight:600}}>No expenses yet</div>{!group.isArchived && <div style={{fontSize:14,color:'var(--muted)',marginTop:6}}>Tap Add expense to log the first one.</div>}</div>}
       {group.expenses.length>0 && (<div ref={expListRef} style={{marginBottom:12,scrollMarginTop:16}}>

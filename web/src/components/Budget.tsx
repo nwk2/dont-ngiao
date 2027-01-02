@@ -109,12 +109,13 @@ export function BudgetDetail({ group, st, onEdit }: { group: any; st: BudgetStat
 
 const nudgeKey = (gid: string) => `duesy-budget-nudge-${gid}`;
 export function budgetNudgeDismissed(gid: string) { try { return localStorage.getItem(nudgeKey(gid)) === '1'; } catch { return false; } }
-/** "Set a budget for your share", dismissible per group (this device). */
-export function BudgetNudge({ groupId, onSet, onDismiss }: { groupId: string; onSet: () => void; onDismiss: () => void }) {
+/** "Set a budget for your share" ("Set a budget" in a Just me group),
+ *  dismissible per group (this device). */
+export function BudgetNudge({ groupId, solo, onSet, onDismiss }: { groupId: string; solo?: boolean; onSet: () => void; onDismiss: () => void }) {
   return (<div style={{display:'flex',alignItems:'center',gap:8}}>
     <button type="button" onClick={onSet} style={{flex:1,display:'flex',alignItems:'center',gap:8,background:'transparent',border:'none',color:'var(--tint-text)',fontWeight:700,fontSize:14,cursor:'pointer',minHeight:36,padding:0,textAlign:'left'}}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-      Set a budget for your share
+      {solo ? 'Set a budget' : 'Set a budget for your share'}
     </button>
     <button type="button" aria-label="Hide budget suggestion" onClick={()=>{ try { localStorage.setItem(nudgeKey(groupId), '1'); } catch { /* ignore */ } onDismiss(); }} style={{width:36,height:36,background:'transparent',border:'none',color:'var(--muted)',display:'flex',alignItems:'center',justifyContent:'center',cursor:'pointer',padding:0}}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
