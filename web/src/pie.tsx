@@ -1,6 +1,7 @@
 import React from 'react';
 import { fmt, CATEGORIES, isZeroDecimal } from './api';
 import { Estimate } from './components/Fx';
+import { todayIso } from './calendar';
 // Category charts (no chart library dependency). Pie = overall breakdown
 // by category. DailyBar = spend per day, stacked by category.
 // Colour is fixed per category (index in CATEGORIES), NOT by sorted rank,
@@ -106,8 +107,9 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
   // Frontend aggregation from the already-loaded expenses (no API change):
   // Group = total expense amount per day per category; Mine = requester's
   // split share per day per category. Per currency only, never converted.
-  // Only days with spend in this currency/view appear, oldest first.
+  // The x-axis range (trip vs month) is worked out just below.
   const byDay = new Map<string, Record<string, number>>();
+  const countByDay = new Map<string, number>();
   for (const e of expenses || []) {
     if (e.currency !== currency) continue;
     let amount = 0;
@@ -120,17 +122,46 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
     if (!byDay.has(day)) byDay.set(day, {});
     const row = byDay.get(day)!;
     row[cat] = (row[cat] || 0) + amount;
+    countByDay.set(day, (countByDay.get(day) || 0) + 1);
   }
-  const days = Array.from(byDay.keys()).sort();
-  const dayTotals = days.map(d => Object.values(byDay.get(d)!).reduce((a,b)=>a+b,0));
+  // DAILY CHART, Jan 2027: the x-axis is now real calendar days, empty
+  // ones included, so spacing matches time (it used to list only days
+  // with spend, so 22 and 24 Nov sat side by side as if consecutive).
+  //   Span <= 45 days (a trip): the whole range, first to last spend day.
+  //   Longer (a flat, a Just me tracker): one month at a time with ‹ ›,
+  //   so day-to-day trends stay readable; it opens on this month if it has
+  //   spend, else the latest month that does.
+  const spendDays = Array.from(byDay.keys()).sort();
+  const firstDay = spendDays[0] || null, lastDay = spendDays[spendDays.length - 1] || null;
+  const spanDays = firstDay && lastDay ? daysBetweenIso(firstDay, lastDay) + 1 : 0;
+  const monthly = spanDays > MONTHLY_AFTER_DAYS;
+  const months = monthly && firstDay && lastDay ? monthsBetween(firstDay.slice(0, 7), lastDay.slice(0, 7)) : [];
+  const today = todayIso();
+  const [pickedMonth, setPickedMonth] = React.useState<string | null>(null);
+  const curMonth = monthly ? (pickedMonth && months.includes(pickedMonth) ? pickedMonth : months.includes(today.slice(0, 7)) ? today.slice(0, 7) : months[months.length - 1]) : null;
+  const days: string[] = !firstDay ? [] : monthly && curMonth ? monthDays(curMonth) : rangeDays(firstDay, lastDay as string);
+  const rowOf = (d: string) => byDay.get(d) || {};
+  const dayTotals = days.map(d => Object.values(rowOf(d)).reduce((a,b)=>a+b,0));
   const grandTotal = dayTotals.reduce((a,b)=>a+b,0);
+  const anySpend = spendDays.length > 0;
+  // Month view: average per day so far (today included for the current
+  // month; the whole month for past ones), the dashed line when there's no
+  // budget line, the tooltip's "× average", and the summary row.
+  const elapsed = monthly ? days.filter(d => d <= today).length : 0;
+  const monthAvg = monthly && elapsed > 0 ? Math.round(grandTotal / elapsed) : 0;
+  const noSpendDays = monthly ? days.filter((d, i) => d <= today && dayTotals[i] === 0).length : 0;
+  const prevMonth = curMonth ? shiftMonthKey(curMonth, -1) : null;
+  const prevDays = prevMonth ? monthDays(prevMonth) : [];
+  const prevTotal = prevDays.reduce((a, d) => a + Object.values(rowOf(d)).reduce((x, y) => x + y, 0), 0);
+  const prevAvg = prevMonth && prevTotal > 0 ? Math.round(prevTotal / Math.max(1, prevDays.filter(d => d <= today).length)) : 0;
+  const line = refLine || (monthly && monthAvg > 0 ? { minor: monthAvg, label: `${fmt(monthAvg, currency)} a day avg` } : null);
   // No early return here: the tooltip's layout effect below is a hook, so
   // the empty state is returned after it (rules of hooks).
   // BUDGET LINE, Dec 2026: the scale includes the dashed average-per-day
   // line so it never draws above the plot.
-  const maxTotal = Math.max(1, ...dayTotals, refLine ? refLine.minor : 0);
+  const maxTotal = Math.max(1, ...dayTotals, line ? line.minor : 0);
   const catTotals: Record<string, number> = {};
-  for (const d of days) for (const [cat, v] of Object.entries(byDay.get(d)!)) catTotals[cat] = (catTotals[cat] || 0) + v;
+  for (const d of days) for (const [cat, v] of Object.entries(rowOf(d))) catTotals[cat] = (catTotals[cat] || 0) + v;
   const legendEntries = Object.entries(catTotals).sort((a,b)=>b[1]-a[1]);
   // Geometry: y-axis labels left, x-axis day labels bottom, bars stacked
   // bottom-up in fixed CATEGORIES order (not sorted rank, so a category's
@@ -138,7 +169,7 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
   // slot = plot width / number of days, bar = ~61% of the slot (the old
   // 22/36 ratio), capped at 28px so a few-days chart does not become huge
   // slabs, floored at 2px so a many-days chart still draws a visible
-  // trend silhouette. Day labels are thinned to ~12 max, evenly spaced.
+  // trend silhouette. Day labels: see labelStep / dayLabel below.
   // Trade-off, stated plainly: with many days, small category segments
   // inside a thin bar become sub-pixel and unreadable individually — the
   // total height (the trend) and the dominant categories stay readable,
@@ -150,9 +181,30 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
   const svgW = Math.max(200, wrapW);
   const slot = (svgW - left - right) / days.length;
   const barW = Math.max(2, Math.min(28, slot * 0.61));
-  const svgH = top + plotH + 28;
+  const svgH = top + plotH + 36;
   const ticks = [0, maxTotal / 3, (2 * maxTotal) / 3, maxTotal];
-  const labelStep = Math.max(1, Math.ceil(days.length / 12));
+  // Labels: day numbers only, with the month on a second row at the start
+  // and where it changes. Trips thin them to what fits (~18px per label;
+  // the old "MM-DD" labels were ~30px in a ~25px slot and overlapped),
+  // always keeping the first, the last and the 1st of a month. Month view
+  // labels 1, 5, 10, 15, 20, 25, 30.
+  const labelStep = Math.max(1, Math.ceil(18 / Math.max(slot, 1)));
+  const dayLabel = (i: number): string | null => {
+    const d = Number(days[i].slice(8, 10));
+    if (monthly) return [1, 5, 10, 15, 20, 25, 30].includes(d) ? String(d) : null;
+    const n = days.length;
+    if (i === 0 || i === n - 1 || d === 1 || i % labelStep === 0) {
+      // Drop a label that would crowd a forced one (last day / 1st).
+      if (i !== 0 && i !== n - 1 && d !== 1) {
+        const near = (j: number) => j >= 0 && j < n && (j === n - 1 || Number(days[j].slice(8, 10)) === 1) && Math.abs(j - i) < labelStep;
+        for (let k = 1; k < labelStep; k++) if (near(i + k) || near(i - k)) return null;
+      }
+      return String(d);
+    }
+    return null;
+  };
+  const monthLabel = (i: number) => (i === 0 || days[i].slice(8, 10) === '01') ? new Date(Number(days[i].slice(0, 4)), Number(days[i].slice(5, 7)) - 1, 1).toLocaleDateString('en-GB', { month: 'short' }) : null;
+  const isWeekend = (iso: string) => { const w = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))).getDay(); return w === 0 || w === 6; };
   // Day totals sit on top of each bar while there's room (~40px per day);
   // on long trips they're hidden and the tap tooltip carries the total.
   const showTotals = slot >= 40;
@@ -177,21 +229,36 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
     }
     if (!tipPos || Math.abs(tipPos.left - l) > 0.5 || Math.abs(tipPos.top - t) > 0.5) setTipPos({ left: l, top: t });
   });
-  if (grandTotal === 0) return <p style={{color:'var(--muted)'}}>No spend in {currency} yet.</p>;
+  if (!anySpend) return <p style={{color:'var(--muted)'}}>No spend in {currency} yet.</p>;
+  const navBtn = (label: string, disabled: boolean, onClick: () => void, d: string) => (
+    <button type="button" aria-label={label} disabled={disabled} onClick={onClick} style={{width:40,height:40,borderRadius:'50%',border:'none',background:'var(--field)',color:'var(--text)',display:'flex',alignItems:'center',justifyContent:'center',cursor:disabled ? 'default' : 'pointer',opacity:disabled ? 0.35 : 1,padding:0}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg></button>);
   return (<div style={{display:'flex',flexDirection:'column',alignItems:'center'}}>
+    {monthly && curMonth && <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',width:'100%',margin:'0 0 10px'}}>
+      {navBtn('Previous month', months.indexOf(curMonth) <= 0, () => { setSel(null); setPickedMonth(months[months.indexOf(curMonth) - 1]); }, 'M15 18l-6-6 6-6')}
+      <strong aria-live="polite">{new Date(Number(curMonth.slice(0, 4)), Number(curMonth.slice(5, 7)) - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</strong>
+      {navBtn('Next month', months.indexOf(curMonth) >= months.length - 1, () => { setSel(null); setPickedMonth(months[months.indexOf(curMonth) + 1]); }, 'M9 18l6-6-6-6')}
+    </div>}
     <div ref={wrapRef} style={{width:'100%',position:'relative'}}>
       <svg width={svgW} height={svgH} role="img" aria-label="Daily spend by category bar chart" style={{display:'block',margin:'0 auto'}}>
         {ticks.map((t, i) => { const y = top + plotH * (1 - (maxTotal ? t / maxTotal : 0)); return (<g key={i}>
           <line x1={left} x2={svgW - right} y1={y} y2={y} stroke="var(--hairline)" strokeWidth={1} />
           <text x={left - 6} y={y + 4} textAnchor="end" fontSize={10} fill="var(--muted)" style={{fontVariantNumeric:'tabular-nums'}}>{fmt(Math.round(t), currency)}</text>
         </g>); })}
+        {days.map((day, i) => isWeekend(day) ? <rect key={`w${day}`} x={left + i * slot} y={top} width={slot} height={plotH} fill="var(--text)" opacity={0.04} aria-hidden="true" /> : null)}
         {days.map((day, i) => {
           const x = left + i * slot + (slot - barW) / 2;
+          const labels = (<>
+            {dayLabel(i) && <text x={x + barW / 2} y={top + plotH + 16} textAnchor="middle" fontSize={10} fill="var(--muted)" style={{fontVariantNumeric:'tabular-nums'}}>{dayLabel(i)}</text>}
+            {monthLabel(i) && <text x={x + barW / 2} y={top + plotH + 30} textAnchor="middle" fontSize={10} fontWeight={700} fill="var(--text)">{monthLabel(i)}</text>}
+          </>);
+          // Empty day: a slot on the axis (so spacing is real time), a
+          // hairline stub, nothing to tap.
+          if (dayTotals[i] === 0) return (<g key={day}>{day <= today && <rect x={x} y={top + plotH - 1.5} width={barW} height={1.5} fill="var(--hairline)" />}{labels}</g>);
           let cum = 0;
-          const dayCats = Object.keys(byDay.get(day)!);
+          const dayCats = Object.keys(rowOf(day));
           const segOrder = [...CATEGORIES, ...dayCats.filter(c => !CATEGORIES.includes(c))];
-          const segs = segOrder.filter(c => (byDay.get(day)![c] || 0) > 0).map(cat => {
-            const v = byDay.get(day)![cat];
+          const segs = segOrder.filter(c => (rowOf(day)[c] || 0) > 0).map(cat => {
+            const v = rowOf(day)[cat];
             const h = maxTotal ? (v / maxTotal) * plotH : 0;
             const y = top + plotH - cum - h;
             cum += h;
@@ -206,25 +273,47 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
               {segs.map(s => (<rect key={s.cat} x={s.x} y={s.y} width={barW} height={Math.max(s.h, 0)} fill={catColor(s.cat)} />))}
               {showTotals && <text x={x + barW / 2} y={top + plotH - cum - 6} textAnchor="middle" fontSize={10} fill={sel === day ? 'var(--text)' : 'var(--muted)'} style={{fontVariantNumeric:'tabular-nums'}}>{compact(dayTotals[i], currency)}</text>}
             </g>
-            {i % labelStep === 0 && <text x={x + barW / 2} y={top + plotH + 18} textAnchor="middle" fontSize={10} fill="var(--muted)">{day.slice(5)}</text>}
+            {labels}
             {/* Full-slot hit area so thin bars are still easy to tap. */}
-            <rect x={left + i * slot} y={top} width={slot} height={plotH + 28} fill="transparent" />
+            <rect x={left + i * slot} y={top} width={slot} height={plotH + 36} fill="transparent" />
           </g>);
         })}
-      {refLine && (()=>{ const y = top + plotH - (refLine.minor / maxTotal) * plotH; return (<g aria-hidden="true"><line x1={left} x2={svgW - right} y1={y} y2={y} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="5 4" opacity={0.8} /><text x={svgW - right} y={y - 5} textAnchor="end" fontSize={10} fill="var(--muted)" stroke="var(--card)" strokeWidth={4} paintOrder="stroke" strokeLinejoin="round">{refLine.label}</text></g>); })()}
+      {line && (()=>{ const y = top + plotH - (line.minor / maxTotal) * plotH; return (<g aria-hidden="true"><line x1={left} x2={svgW - right} y1={y} y2={y} stroke="var(--muted)" strokeWidth={1.5} strokeDasharray="5 4" opacity={0.8} /><text x={svgW - right} y={y - 5} textAnchor="end" fontSize={10} fill="var(--muted)" stroke="var(--card)" strokeWidth={4} paintOrder="stroke" strokeLinejoin="round">{line.label}</text></g>); })()}
       </svg>
       {/* Hardcoded soft shadow on purpose: most themes set --shadow to
       none, and the tooltip needs to lift off the chart card it overlaps. */}
       {selIdx >= 0 && (<div ref={tipRef} role="status" style={{position:'absolute',left:tipPos?.left ?? 0,top:tipPos?.top ?? 0,visibility:tipPos ? 'visible' : 'hidden',background:'var(--card)',border:'var(--border-w) solid var(--border)',borderRadius:'var(--radius-control)',padding:'8px 12px',fontSize:13,lineHeight:1.4,whiteSpace:'nowrap',boxShadow:'0 4px 14px rgba(0,0,0,0.25)',zIndex:1}}>
-        <div style={{color:'var(--muted)'}}>{longDay(days[selIdx])}</div>
+        <div style={{display:'flex',justifyContent:'space-between',gap:12,color:'var(--muted)'}}><span>{longDay(days[selIdx])}</span><span>{countByDay.get(days[selIdx]) || 0} {(countByDay.get(days[selIdx]) || 0) === 1 ? 'expense' : 'expenses'}</span></div>
         <div style={{display:'flex',alignItems:'baseline',gap:6}}>
           <strong style={{fontSize:15,fontVariantNumeric:'tabular-nums'}}>{fmt(dayTotals[selIdx], currency)}</strong>
           <Estimate minor={dayTotals[selIdx]} cur={currency} />
         </div>
+        {monthly && monthAvg > 0 && <div style={{fontSize:12,color:'var(--muted)'}}>{(dayTotals[selIdx] / monthAvg).toFixed(1)}× {view === 'mine' ? 'your' : 'the'} daily average</div>}
         {/* DAY FILTER, Nov 2026: jump to that day's expenses. */}
         {onShowDay && <button type="button" onClick={()=>{ const d = days[selIdx]; setSel(null); onShowDay(d); }} style={{marginTop:8,width:'100%',minHeight:36,borderRadius:'var(--radius-pill)',border:'none',background:'var(--text)',color:'var(--bg)',fontWeight:700,fontSize:13,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:4,whiteSpace:'nowrap',padding:'0 12px'}}>Show expenses <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg></button>}
       </div>)}
     </div>
+    {monthly && <div style={{width:'100%',boxSizing:'border-box'}}>
+      {grandTotal === 0 ? <p style={{color:'var(--muted)',fontSize:13,textAlign:'center',margin:'4px 0 8px'}}>Nothing spent this month.</p> : <>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(3, minmax(0, 1fr))',gap:8,borderTop:'var(--border-w) solid var(--hairline)',paddingTop:12,marginTop:4}}>
+          <div><div style={{fontSize:12,color:'var(--muted)'}}>Total</div><strong style={{fontSize:15,fontVariantNumeric:'tabular-nums'}}>{fmt(grandTotal, currency)}</strong></div>
+          <div><div style={{fontSize:12,color:'var(--muted)'}}>Per day</div><strong style={{fontSize:15,fontVariantNumeric:'tabular-nums'}}>{fmt(monthAvg, currency)}</strong></div>
+          <div><div style={{fontSize:12,color:'var(--muted)'}}>No-spend days</div><strong style={{fontSize:15}}>{noSpendDays}</strong></div>
+        </div>
+        <div style={{fontSize:12,color:'var(--muted)',marginTop:8}}>Weekends shaded{prevAvg > 0 && prevMonth ? ` · ${new Date(Number(prevMonth.slice(0, 4)), Number(prevMonth.slice(5, 7)) - 1, 1).toLocaleDateString('en-GB', { month: 'long' })}: ${fmt(prevAvg, currency)} a day` : ''}</div>
+      </>}
+    </div>}
     <Legend entries={legendEntries} total={grandTotal} currency={currency} />
   </div>);
 }
+
+// ---- Daily chart date helpers (Jan 2027) ----
+// A group whose spend spans more than this many days shows one month at a time.
+const MONTHLY_AFTER_DAYS = 45;
+const isoToUtc = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
+const utcToIso = (t: number) => new Date(t).toISOString().slice(0, 10);
+function daysBetweenIso(a: string, b: string) { return Math.round((isoToUtc(b) - isoToUtc(a)) / 86400000); }
+function rangeDays(a: string, b: string) { const out: string[] = []; for (let t = isoToUtc(a); t <= isoToUtc(b); t += 86400000) out.push(utcToIso(t)); return out; }
+function monthDays(m: string) { const y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7)); const last = new Date(Date.UTC(y, mo, 0)).getUTCDate(); return Array.from({ length: last }, (_, i) => `${m}-${String(i + 1).padStart(2, '0')}`); }
+function shiftMonthKey(m: string, by: number) { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + by, 1)); return d.toISOString().slice(0, 7); }
+function monthsBetween(a: string, b: string) { const out: string[] = []; for (let m = a; m <= b; m = shiftMonthKey(m, 1)) out.push(m); return out; }
