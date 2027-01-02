@@ -135,8 +135,11 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
   const firstDay = spendDays[0] || null, lastDay = spendDays[spendDays.length - 1] || null;
   const spanDays = firstDay && lastDay ? daysBetweenIso(firstDay, lastDay) + 1 : 0;
   const monthly = spanDays > MONTHLY_AFTER_DAYS;
-  const months = monthly && firstDay && lastDay ? monthsBetween(firstDay.slice(0, 7), lastDay.slice(0, 7)) : [];
   const today = todayIso();
+  // The nav stops at this month: a future-dated expense shouldn't add a
+  // month that's all S$0.00 a day (unless every expense is in the future).
+  const lastMonth = lastDay ? (firstDay!.slice(0, 7) <= today.slice(0, 7) && lastDay.slice(0, 7) > today.slice(0, 7) ? today.slice(0, 7) : lastDay.slice(0, 7)) : '';
+  const months = monthly && firstDay && lastDay ? monthsBetween(firstDay.slice(0, 7), lastMonth) : [];
   const [pickedMonth, setPickedMonth] = React.useState<string | null>(null);
   const curMonth = monthly ? (pickedMonth && months.includes(pickedMonth) ? pickedMonth : months.includes(today.slice(0, 7)) ? today.slice(0, 7) : months[months.length - 1]) : null;
   const days: string[] = !firstDay ? [] : monthly && curMonth ? monthDays(curMonth) : rangeDays(firstDay, lastDay as string);
@@ -144,12 +147,14 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
   const dayTotals = days.map(d => Object.values(rowOf(d)).reduce((a,b)=>a+b,0));
   const grandTotal = dayTotals.reduce((a,b)=>a+b,0);
   const anySpend = spendDays.length > 0;
-  // Month view: average per day so far (today included for the current
-  // month; the whole month for past ones), the dashed line when there's no
-  // budget line, the tooltip's "× average", and the summary row.
-  const elapsed = monthly ? days.filter(d => d <= today).length : 0;
+  // Month view: average per day so far (the whole month for past ones),
+  // the dashed line when there's no budget line, the tooltip's "× average",
+  // and the summary row. Today only counts once it has spend, so the
+  // average doesn't dip (and today isn't a "no-spend day") first thing.
+  const counted = (d: string, i: number) => d < today || (d === today && dayTotals[i] > 0);
+  const elapsed = monthly ? days.filter(counted).length : 0;
   const monthAvg = monthly && elapsed > 0 ? Math.round(grandTotal / elapsed) : 0;
-  const noSpendDays = monthly ? days.filter((d, i) => d <= today && dayTotals[i] === 0).length : 0;
+  const noSpendDays = monthly ? days.filter((d, i) => d < today && dayTotals[i] === 0).length : 0;
   const prevMonth = curMonth ? shiftMonthKey(curMonth, -1) : null;
   const prevDays = prevMonth ? monthDays(prevMonth) : [];
   const prevTotal = prevDays.reduce((a, d) => a + Object.values(rowOf(d)).reduce((x, y) => x + y, 0), 0);
@@ -194,16 +199,24 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
     if (monthly) return [1, 5, 10, 15, 20, 25, 30].includes(d) ? String(d) : null;
     const n = days.length;
     if (i === 0 || i === n - 1 || d === 1 || i % labelStep === 0) {
-      // Drop a label that would crowd a forced one (last day / 1st).
-      if (i !== 0 && i !== n - 1 && d !== 1) {
-        const near = (j: number) => j >= 0 && j < n && (j === n - 1 || Number(days[j].slice(8, 10)) === 1) && Math.abs(j - i) < labelStep;
-        for (let k = 1; k < labelStep; k++) if (near(i + k) || near(i - k)) return null;
+      // Forced labels: the 1st of a month, then the first and last day.
+      // Anything else that would crowd one of them is dropped, and so is a
+      // first/last day that crowds a 1st (a range starting on the 31st or
+      // ending on the 2nd).
+      const isFirst = (j: number) => j >= 0 && j < n && Number(days[j].slice(8, 10)) === 1;
+      const crowds = (test: (j: number) => boolean) => { for (let k = 1; k < labelStep; k++) if (test(i + k) || test(i - k)) return true; return false; };
+      if (d !== 1) {
+        if (crowds(isFirst)) return null;
+        if (i !== 0 && i !== n - 1 && crowds(j => j === 0 || j === n - 1)) return null;
       }
       return String(d);
     }
     return null;
   };
-  const monthLabel = (i: number) => (i === 0 || days[i].slice(8, 10) === '01') ? new Date(Number(days[i].slice(0, 4)), Number(days[i].slice(5, 7)) - 1, 1).toLocaleDateString('en-GB', { month: 'short' }) : null;
+  // Month names are wider than day numbers: the opening month's name is
+  // dropped when a 1st follows within ~28px (it would sit on "Jan").
+  const monthGap = Math.max(1, Math.ceil(28 / Math.max(slot, 1)));
+  const monthLabel = (i: number) => (days[i].slice(8, 10) === '01' || (i === 0 && !days.slice(1, monthGap).some(d => d.slice(8, 10) === '01'))) ? new Date(Number(days[i].slice(0, 4)), Number(days[i].slice(5, 7)) - 1, 1).toLocaleDateString('en-GB', { month: 'short' }) : null;
   const isWeekend = (iso: string) => { const w = new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))).getDay(); return w === 0 || w === 6; };
   // Day totals sit on top of each bar while there's room (~40px per day);
   // on long trips they're hidden and the tap tooltip carries the total.
@@ -288,7 +301,10 @@ export function DailyBar({ expenses, myMemberId, view, currency, onShowDay, refL
           <strong style={{fontSize:15,fontVariantNumeric:'tabular-nums'}}>{fmt(dayTotals[selIdx], currency)}</strong>
           <Estimate minor={dayTotals[selIdx]} cur={currency} />
         </div>
-        {monthly && monthAvg > 0 && <div style={{fontSize:12,color:'var(--muted)'}}>{(dayTotals[selIdx] / monthAvg).toFixed(1)}× {view === 'mine' ? 'your' : 'the'} daily average</div>}
+        {/* Compare against whatever the dashed line shows: the budget's
+            allowance when there is one, else the month's average. */}
+        {refLine && refLine.minor > 0 ? <div style={{fontSize:12,color:'var(--muted)'}}>{(dayTotals[selIdx] / refLine.minor).toFixed(1)}× your daily budget</div>
+          : monthly && monthAvg > 0 && <div style={{fontSize:12,color:'var(--muted)'}}>{(dayTotals[selIdx] / monthAvg).toFixed(1)}× {view === 'mine' ? 'your' : 'the'} daily average</div>}
         {/* DAY FILTER, Nov 2026: jump to that day's expenses. */}
         {onShowDay && <button type="button" onClick={()=>{ const d = days[selIdx]; setSel(null); onShowDay(d); }} style={{marginTop:8,width:'100%',minHeight:36,borderRadius:'var(--radius-pill)',border:'none',background:'var(--text)',color:'var(--bg)',fontWeight:700,fontSize:13,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',gap:4,whiteSpace:'nowrap',padding:'0 12px'}}>Show expenses <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><polyline points="9 18 15 12 9 6" /></svg></button>}
       </div>)}
