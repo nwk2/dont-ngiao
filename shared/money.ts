@@ -13,7 +13,7 @@ export const CURRENCIES = [
 ] as const;
 export type Currency = (typeof CURRENCIES)[number];
 
-export const CATEGORIES = ['Food & Drink','Transport','Accommodation','Activities','Shopping','Other'] as const;
+export const CATEGORIES = ['Food & Drink','Groceries','Transport','Accommodation','Activities','Shopping','Household','Other'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 /** Symbol + full name per currency. `spaced` puts a space between a

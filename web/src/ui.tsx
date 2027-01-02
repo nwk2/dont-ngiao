@@ -24,10 +24,10 @@ export const balHairline = '1px solid var(--hairline)';
 // Home group list, archived Restore/Open, account menu, Edit name,
 // group header, changeTab behaviour, tab keys.
 // Chip backgrounds (soft tints). The charts in pie.tsx use the stronger --cat-x colours.
-export const EXP_CAT_COLORS: Record<string,string> = { 'Food & Drink':'var(--cat-food-bg)', 'Transport':'var(--cat-transport-bg)', 'Accommodation':'var(--cat-accommodation-bg)', 'Activities':'var(--cat-activities-bg)', 'Shopping':'var(--cat-shopping-bg)', 'Other':'var(--cat-other-bg)' };
+export const EXP_CAT_COLORS: Record<string,string> = { 'Food & Drink':'var(--cat-food-bg)', 'Transport':'var(--cat-transport-bg)', 'Accommodation':'var(--cat-accommodation-bg)', 'Activities':'var(--cat-activities-bg)', 'Shopping':'var(--cat-shopping-bg)', 'Groceries':'var(--cat-groceries-bg)', 'Household':'var(--cat-household-bg)', 'Other':'var(--cat-other-bg)' };
 // Category glyph colours: white in dark, a darker shade of the
 // category colour in light (white on the light pastels is unreadable).
-export const CAT_GLYPH_VARS: Record<string,string> = { 'Food & Drink':'var(--cat-food-glyph)', 'Transport':'var(--cat-transport-glyph)', 'Accommodation':'var(--cat-accommodation-glyph)', 'Activities':'var(--cat-activities-glyph)', 'Shopping':'var(--cat-shopping-glyph)', 'Other':'var(--cat-other-glyph)' };
+export const CAT_GLYPH_VARS: Record<string,string> = { 'Food & Drink':'var(--cat-food-glyph)', 'Transport':'var(--cat-transport-glyph)', 'Accommodation':'var(--cat-accommodation-glyph)', 'Activities':'var(--cat-activities-glyph)', 'Shopping':'var(--cat-shopping-glyph)', 'Groceries':'var(--cat-groceries-glyph)', 'Household':'var(--cat-household-glyph)', 'Other':'var(--cat-other-glyph)' };
 export function catIcon(cat: string) {
   // Feather-style line SVGs, glyph stroke from CAT_GLYPH_VARS on a coloured chip, matching the
   // approved prototype Expenses icon chips. Colours mirror pie.tsx
@@ -39,6 +39,9 @@ export function catIcon(cat: string) {
     'Accommodation': (<><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>),
     'Activities': (<><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></>),
     'Shopping': (<><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" /><line x1="3" y1="6" x2="21" y2="6" /><path d="M16 10a4 4 0 0 1-8 0" /></>),
+    // Jan 2027: cart for Groceries, sofa for Household (a house is taken by Accommodation).
+    'Groceries': (<><circle cx="9" cy="21" r="1" /><circle cx="20" cy="21" r="1" /><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" /></>),
+    'Household': (<><path d="M4 10V8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v2" /><path d="M2 12a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" /><line x1="5" y1="18" x2="5" y2="20" /><line x1="19" y1="18" x2="19" y2="20" /></>),
     'Other': (<><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>),
   };
   return (<svg {...common}>{paths[cat] || paths['Other']}</svg>);

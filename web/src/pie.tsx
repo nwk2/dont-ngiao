@@ -14,10 +14,12 @@ export const CAT_COLORS: Record<string, string> = {
   // light (approved 2026-11-04 dark; light pastels 2026-11-06, proposed
   // values). Fixed per category, same in pie and bar.
   'Food & Drink': 'var(--cat-food)',
+  'Groceries': 'var(--cat-groceries)',
   'Transport': 'var(--cat-transport)',
   'Accommodation': 'var(--cat-accommodation)',
   'Activities': 'var(--cat-activities)',
   'Shopping': 'var(--cat-shopping)',
+  'Household': 'var(--cat-household)',
   'Other': 'var(--cat-other)',
 };
 export function catColor(cat: string) { return CAT_COLORS[cat] || 'var(--muted)'; }
